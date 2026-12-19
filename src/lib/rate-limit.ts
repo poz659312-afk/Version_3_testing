@@ -40,6 +40,7 @@ export enum RateLimitTier {
   UPLOAD = 'upload',       // 10/min - File uploads (prevent spam)
   SENSITIVE = 'sensitive', // 3/min - Password reset, admin actions
   AI = 'ai',               // 10/day - AI file processing
+  IDE_FETCH = 'ide_fetch', // 240/min - IDE dataset/file downloads
 }
 
 const LIMITS = {
@@ -49,6 +50,7 @@ const LIMITS = {
   [RateLimitTier.UPLOAD]: { requests: 10, window: 60 * 1000 },    // 10 per minute
   [RateLimitTier.SENSITIVE]: { requests: 3, window: 60 * 1000 },  // 3 per minute
   [RateLimitTier.AI]: { requests: 10, window: 24 * 60 * 60 * 1000 }, // 10 per 24 hours
+  [RateLimitTier.IDE_FETCH]: { requests: 240, window: 60 * 1000 }, // 240 per minute
 }
 
 const VIOLATION_PENALTIES = {

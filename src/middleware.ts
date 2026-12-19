@@ -53,7 +53,16 @@ export async function middleware(request: NextRequest) {
   const isHtmlPage = acceptHeader.includes('text/html')
   const hasAuthCookie = request.cookies.getAll().some(cookie => cookie.name.includes('auth-token'))
 
-  const PROTECTED_PREFIXES = ['/profile', '/admin', '/study-spaces', '/drive', '/store', '/quiz', '/settings', '/dashboard']
+  // Fast redirect for signed-out visitors before the IDE page starts streaming.
+  // The page itself and the run API still verify the real session server-side.
+  if (pathname === '/ide' || pathname.startsWith('/ide/')) {
+    if (!hasAuthCookie) {
+      const signInUrl = new URL('/auth/signin?next=%2Fide', request.url)
+      return NextResponse.redirect(signInUrl)
+    }
+  }
+
+  const PROTECTED_PREFIXES = ['/profile', '/admin', '/study-spaces', '/drive', '/store', '/quiz', '/settings', '/dashboard', '/ide']
   const isProtectedRoute = PROTECTED_PREFIXES.some(prefix => pathname.startsWith(prefix))
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL

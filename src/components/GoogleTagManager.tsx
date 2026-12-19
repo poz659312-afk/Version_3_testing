@@ -26,7 +26,6 @@ export default function GoogleTagManager() {
   const [consent, setConsent] = useState<Consent>(null);
   const [isReady, setIsReady] = useState(false);
   const [gtmInitialized, setGtmInitialized] = useState(false);
-  const [isEditing, setIsEditing] = useState(false);
   const [isArabic, setIsArabic] = useState(false);
   const [storageError, setStorageError] = useState(false);
   const lastPageView = useRef<string | null>(null);
@@ -61,6 +60,31 @@ export default function GoogleTagManager() {
     lastPageView.current = pagePath;
     setGtmInitialized(true);
   }, [consent, gtmInitialized, pagePath]);
+
+  useEffect(() => {
+    const syncFromStorage = () => {
+      try {
+        const savedConsent = localStorage.getItem(consentStorageKey);
+        if (savedConsent === "granted" || savedConsent === "denied") {
+          setConsent(savedConsent);
+        }
+      } catch {
+        // Ignore storage read failures; the current consent state stays as is.
+      }
+    };
+
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key && event.key !== consentStorageKey) return;
+      syncFromStorage();
+    };
+
+    window.addEventListener("chameleon_ga_consent_changed", syncFromStorage);
+    window.addEventListener("storage", handleStorage);
+    return () => {
+      window.removeEventListener("chameleon_ga_consent_changed", syncFromStorage);
+      window.removeEventListener("storage", handleStorage);
+    };
+  }, []);
 
   useEffect(() => {
     if (!gtmInitialized) return;
@@ -104,7 +128,6 @@ export default function GoogleTagManager() {
 
     setStorageError(false);
     setConsent(nextConsent);
-    setIsEditing(false);
 
     if (nextConsent === "denied") {
       window[`ga-disable-${measurementId}`] = true;
@@ -126,7 +149,6 @@ export default function GoogleTagManager() {
         description: "We use Google Analytics to understand site usage. Tracking starts only with your permission, and you can change your choice later in Privacy settings.",
         accept: "Accept",
         reject: "Reject",
-        settings: "Privacy settings",
         title: "Analytics privacy",
         error: "Your choice could not be saved. Tracking will remain off.",
       };
@@ -141,17 +163,7 @@ export default function GoogleTagManager() {
         />
       )}
 
-      {consent && !isEditing && (
-        <button
-          type="button"
-          onClick={() => setIsEditing(true)}
-          className="fixed bottom-4 right-4 z-[100] rounded-full border border-border bg-background px-4 py-2 text-sm text-foreground shadow-lg hover:bg-muted"
-        >
-          {copy.settings}
-        </button>
-      )}
-
-      {(!consent || isEditing) && (
+      {!consent && (
         <section
           aria-label={copy.title}
           className="fixed bottom-4 right-4 z-[100] w-[calc(100%-2rem)] max-w-md rounded-xl border border-border bg-background p-4 text-foreground shadow-xl"

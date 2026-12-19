@@ -9,7 +9,12 @@ const nextConfig = {
   optimizeFonts: false,
 
   experimental: {
-    serverComponentsExternalPackages: ['pdf-parse'],
+    serverComponentsExternalPackages: [
+      'pdf-parse',
+      'heic-convert',
+      'heic-decode',
+      'libheif-js',
+    ],
     serverActions: {
       bodySizeLimit: '10mb',
     },
@@ -145,11 +150,12 @@ const nextConfig = {
         key: 'Content-Security-Policy',
         value: [
           "default-src 'self'",
-          "script-src 'self' 'unsafe-eval' 'unsafe-inline' https://accounts.google.com https://www.gstatic.com https://pagead2.googlesyndication.com https://partner.googleadservices.com https://tpc.googlesyndication.com https://www.googletagservices.com https://unpkg.com https://cdn.jsdelivr.net",
+          "script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' 'unsafe-inline' https://accounts.google.com https://www.gstatic.com https://pagead2.googlesyndication.com https://partner.googleadservices.com https://tpc.googlesyndication.com https://www.googletagservices.com https://unpkg.com https://cdn.jsdelivr.net",
           "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
           "font-src 'self' https://fonts.gstatic.com",
           "img-src 'self' data: https: blob: https://lottie.host https://*.lottiefiles.com",
-          "connect-src 'self' https://*.supabase.co https://accounts.google.com https://www.googleapis.com https://docs.google.com https://pagead2.googlesyndication.com https://googleads.g.doubleclick.net https://stats.g.doubleclick.net https://lottie.host https://*.lottiefiles.com",
+          "connect-src 'self' https: https://*.supabase.co https://accounts.google.com https://www.googleapis.com https://docs.google.com https://pagead2.googlesyndication.com https://googleads.g.doubleclick.net https://stats.g.doubleclick.net https://lottie.host https://*.lottiefiles.com https://cdn.jsdelivr.net https://pypi.org https://files.pythonhosted.org",
+          "worker-src 'self' blob:",
           "frame-src 'self' https://accounts.google.com https://www.youtube.com https://www.youtube-nocookie.com https://docs.google.com https://googleads.g.doubleclick.net https://tpc.googlesyndication.com https://www.google.com",
           "object-src 'none'",
           "base-uri 'self'",
@@ -218,6 +224,16 @@ const nextConfig = {
       {
         source: '/:path*',
         headers: securityHeaders,
+      },
+
+      {
+        source: '/ide-python-worker.js',
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'no-store, max-age=0, must-revalidate',
+          },
+        ],
       },
     ];
   },

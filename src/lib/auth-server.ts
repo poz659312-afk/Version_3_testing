@@ -7,7 +7,7 @@ import { StudentUser } from './auth';
  * Use this in API routes and Server Components ONLY.
  * Memoized using React.cache() to deduplicate requests within the same SSR render lifecycle.
  */
-export const getServerStudentSession = cache(async (): Promise<StudentUser | null> => {
+export async function getServerStudentSessionUncached(): Promise<StudentUser | null> {
   try {
     const supabase = await createServerSupabaseClient();
     
@@ -69,4 +69,6 @@ export const getServerStudentSession = cache(async (): Promise<StudentUser | nul
     console.error('Error getting server student session:', error);
     return null;
   }
-})
+}
+
+export const getServerStudentSession = cache(getServerStudentSessionUncached)

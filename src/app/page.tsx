@@ -43,6 +43,7 @@ import { DonationBanner } from "@/components/donation"
 import { Pacifico } from "next/font/google";
 import { GraduatesExperience } from "@/components/graduates/GraduatesExperience"
 import ChameleonIntroWrapper from "@/components/ChameleonIntroWrapper"
+import IdeAnnouncement from "@/components/IdeAnnouncement"
 
 const pacifico = Pacifico({
   subsets: ["latin"],
@@ -283,6 +284,9 @@ export default function HomePage() {
             </div>
           </HeroGeometric>
         </section>
+
+        {/* Chameleon IDE Announcement */}
+        <IdeAnnouncement />
 
         {/* New Creative: Future Vision Section */}
         <section className="w-full py-24 md:py-40 bg-background dark:bg-black relative overflow-hidden transition-colors duration-500">

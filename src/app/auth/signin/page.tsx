@@ -33,6 +33,15 @@ export default function SignInPage() {
   const [mounted, setMounted] = useState(false)
   const { addToast } = useToast()
 
+  const getCallbackUrl = () => {
+    const callbackUrl = new URL('/auth/callback', window.location.origin)
+    const next = new URLSearchParams(window.location.search).get('next')
+    if (next && next.startsWith('/') && !next.startsWith('//') && !next.includes('\\')) {
+      callbackUrl.searchParams.set('next', next)
+    }
+    return callbackUrl.toString()
+  }
+
   useEffect(() => {
     setMounted(true)
     if (typeof window !== "undefined") {
@@ -62,7 +71,7 @@ export default function SignInPage() {
       const { data, error: authError } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: `${window.location.origin}/auth/callback`,
+          redirectTo: getCallbackUrl(),
           queryParams: {
             prompt: 'select_account',
             access_type: 'offline',
@@ -94,7 +103,7 @@ export default function SignInPage() {
       const { data, error: authError } = await supabase.auth.signInWithOAuth({
         provider: 'github',
         options: {
-          redirectTo: `${window.location.origin}/auth/callback`,
+          redirectTo: getCallbackUrl(),
         },
       })
 

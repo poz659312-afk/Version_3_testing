@@ -2,6 +2,7 @@
 
 import { ReactLenis } from "lenis/react"
 import { ReactNode, useEffect, useState } from "react"
+import { usePathname } from "next/navigation"
 
 /**
  * SmoothScrollProvider component that wraps the application with Lenis smooth scrolling.
@@ -10,6 +11,8 @@ import { ReactNode, useEffect, useState } from "react"
  */
 export default function SmoothScrollProvider({ children }: { children: ReactNode }) {
   const [isLowEnd, setIsLowEnd] = useState(true)
+  const pathname = usePathname()
+  const isIdeRoute = pathname === "/ide" || pathname.startsWith("/ide/")
 
   useEffect(() => {
     // Check local preferences first
@@ -54,7 +57,7 @@ export default function SmoothScrollProvider({ children }: { children: ReactNode
     }
   }, []);
 
-  if (isLowEnd) {
+  if (isLowEnd || isIdeRoute) {
     return <>{children}</>
   }
 

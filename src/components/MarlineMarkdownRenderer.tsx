@@ -443,7 +443,7 @@ export const MarlineMarkdownRenderer = memo(function MarlineMarkdownRenderer({ c
           table({ children }: any) {
             return (
               <div className="my-5 overflow-x-auto rounded-xl border border-border/80 bg-muted/40 dark:bg-card/90 shadow-xs">
-                <table className="w-full text-sm text-right dir-rtl divide-y divide-border">
+                <table className="w-full text-sm text-start dir-rtl divide-y divide-border">
                   {children}
                 </table>
               </div>
@@ -453,7 +453,7 @@ export const MarlineMarkdownRenderer = memo(function MarlineMarkdownRenderer({ c
             return <thead className="bg-muted/80 dark:bg-muted/60 font-bold text-foreground">{children}</thead>
           },
           th({ children }: any) {
-            return <th className="px-4 py-3 text-right font-bold text-xs uppercase tracking-wider">{children}</th>
+            return <th className="px-4 py-3 text-start font-bold text-xs uppercase tracking-wider">{children}</th>
           },
           td({ children }: any) {
             return <td className="px-4 py-3 text-sm border-t border-border/40 leading-relaxed">{children}</td>
@@ -513,10 +513,10 @@ export const MarlineMarkdownRenderer = memo(function MarlineMarkdownRenderer({ c
 
           // Custom Lists
           ul({ children }: any) {
-            return <ul className="my-3 space-y-1.5 list-disc list-inside text-foreground/90 pr-2">{children}</ul>
+            return <ul className="my-3 space-y-1.5 list-disc list-inside text-foreground/90 ps-2">{children}</ul>
           },
           ol({ children }: any) {
-            return <ol className="my-3 space-y-1.5 list-decimal list-inside text-foreground/90 pr-2">{children}</ol>
+            return <ol className="my-3 space-y-1.5 list-decimal list-inside text-foreground/90 ps-2">{children}</ol>
           },
           li({ children }: any) {
             return <li className="leading-relaxed my-1 w-full">{children}</li>
@@ -525,7 +525,7 @@ export const MarlineMarkdownRenderer = memo(function MarlineMarkdownRenderer({ c
           // Custom Blockquotes / Callouts
           blockquote({ children }: any) {
             return (
-              <blockquote className="my-4 border-r-4 border-primary bg-primary/5 dark:bg-primary/10 p-4 rounded-l-xl text-foreground/90 text-sm italic shadow-inner">
+              <blockquote className="my-4 border-s-4 border-primary bg-primary/5 dark:bg-primary/10 p-4 rounded-e-xl text-foreground/90 text-sm italic shadow-inner">
                 {children}
               </blockquote>
             )

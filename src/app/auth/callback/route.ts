@@ -7,6 +7,11 @@ import { createAdminClient } from '@/lib/supabase/admin'
 export async function GET(request: NextRequest) {
   const requestUrl = new URL(request.url)
   const code = requestUrl.searchParams.get('code')
+  const rawNext = requestUrl.searchParams.get('next')
+  const nextPath =
+    rawNext && rawNext.startsWith('/') && !rawNext.startsWith('//') && !rawNext.includes('\\')
+      ? rawNext
+      : null
 
   let origin = requestUrl.origin
   if (origin.includes('chameleon-nu.tech')) {
@@ -78,6 +83,11 @@ export async function GET(request: NextRequest) {
           return NextResponse.redirect(`${origin}/auth/signin?step=reset-password&mode=forgot-password&email=${emailParam}`)
         }
         
+        if (nextPath) {
+          console.log('Existing user found, redirecting to requested page:', nextPath)
+          return NextResponse.redirect(`${origin}${nextPath}`)
+        }
+
         console.log('Existing user found, redirecting to main page')
         // User is already logged in via Supabase Auth
         // Add a timestamp to force cache clear

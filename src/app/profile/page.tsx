@@ -35,6 +35,7 @@ import AvatarBorder from "@/components/visual-effects/avatar-border"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 import { getInventoryItemMeta } from "@/lib/store-catalog"
+import AnalyticsPrivacyControl from "@/components/AnalyticsPrivacyControl"
 
 
 
@@ -2549,6 +2550,19 @@ export default function ProfilePage() {
                 </Card>
                  <ColorThemeSelector inventory={userData?.inventory || []} />
                 <ThemeModeSelector />
+                <Card className="bg-card border-border shadow-xl mt-6">
+                  <CardHeader>
+                    <CardTitle className="font-outfit font-bold italic flex items-center gap-2">
+                      <Shield className="size-5 text-primary" /> Privacy &amp; Analytics
+                    </CardTitle>
+                    <CardDescription className="font-outfit text-muted-foreground">
+                      Choose whether anonymous usage analytics may run on this device
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="p-0 bg-muted/20 border-t border-border/50">
+                    <AnalyticsPrivacyControl />
+                  </CardContent>
+                </Card>
               </motion.div>
             </TabsContent>
 
