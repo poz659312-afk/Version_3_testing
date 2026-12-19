@@ -1,14 +1,6 @@
 import type React from "react"
 import type { Metadata } from "next"
-import { Rubik } from "next/font/google"
 import "../globals.css"
-
-const rubik = Rubik({
-  subsets: ["arabic", "latin"],
-  weight: ["400", "500", "600", "700"],
-  display: "swap",
-  variable: "--font-rubik",
-})
 
 export const metadata: Metadata = {
   title: "Marline AI - The Intelligent Companion",
@@ -22,7 +14,7 @@ export default function RootLayout({
   children: React.ReactNode
 }) {
   return (
-    <div lang="ar" dir="rtl" className={`${rubik.variable} font-[var(--font-rubik)] antialiased min-h-screen bg-background text-foreground`}>
+    <div lang="ar" dir="rtl" className="font-[var(--font-rubik)] antialiased min-h-screen bg-background text-foreground">
       {children}
     </div>
   )
