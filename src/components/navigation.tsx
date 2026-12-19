@@ -18,6 +18,7 @@ import { useLenis } from "lenis/react"
 import { User } from "@/lib/types"
 import { useTheme } from "@/components/theme-provider"
 import AvatarBorder from "./visual-effects/avatar-border"
+import { IDE_NAV_COLLAPSED_EVENT, IDE_NAV_COLLAPSED_KEY, readIdeNavCollapsed } from "@/lib/ide-nav-state"
 
 const navItems = [
   { name: "Store", href: "/store", icon: ShoppingBag },
@@ -128,12 +129,14 @@ function NavClock() {
 
 export default function Navigation() {
   const pathname = usePathname()
+  const isIdeRoute = pathname === "/ide" || Boolean(pathname?.startsWith("/ide/"))
   const [isOpen, setIsOpen] = useState(false)
   const { theme, setTheme } = useTheme()
   const [scrolled, setScrolled] = useState(false)
   const [user, setUser] = useState<User | null>(null)
   const [isSpecializationsOpen, setIsSpecializationsOpen] = useState(false)
   const [mounted, setMounted] = useState(false)
+  const [ideNavCollapsed, setIdeNavCollapsed] = useState(false)
 
 
   const specializations = [
@@ -298,6 +301,34 @@ export default function Navigation() {
   }, [pathname])
 
   useEffect(() => {
+    if (!isIdeRoute) {
+      setIdeNavCollapsed(false)
+      return
+    }
+
+    setIdeNavCollapsed(readIdeNavCollapsed())
+
+    const handleVisibilityChange = (event: Event) => {
+      const detail = (event as CustomEvent<boolean>).detail
+      setIdeNavCollapsed(
+        typeof detail === "boolean" ? detail : readIdeNavCollapsed()
+      )
+    }
+    const handleStorageChange = (event: StorageEvent) => {
+      if (event.key === IDE_NAV_COLLAPSED_KEY) {
+        setIdeNavCollapsed(event.newValue === "true")
+      }
+    }
+
+    window.addEventListener(IDE_NAV_COLLAPSED_EVENT, handleVisibilityChange)
+    window.addEventListener("storage", handleStorageChange)
+    return () => {
+      window.removeEventListener(IDE_NAV_COLLAPSED_EVENT, handleVisibilityChange)
+      window.removeEventListener("storage", handleStorageChange)
+    }
+  }, [isIdeRoute])
+
+  useEffect(() => {
     const handleResize = () => {
       if (window.innerWidth >= 1024 && isOpen) {
         setIsOpen(false)
@@ -336,11 +367,25 @@ export default function Navigation() {
     return null
   }
 
+  const isNavHidden = Boolean(isIdeRoute && ideNavCollapsed)
+
   return (
     <>
-      <header className="fixed top-4 left-1/2 -translate-x-1/2 z-[100] w-[calc(100%-2rem)] max-w-7xl pointer-events-none">
+      <header
+        id="chameleon-site-navigation"
+        aria-hidden={isNavHidden || undefined}
+        className="fixed top-4 left-1/2 z-[100] w-[calc(100%-2rem)] max-w-7xl pointer-events-none transition-[transform,opacity] duration-500"
+        style={{
+          transform: isNavHidden
+            ? "translate(-50%, calc(-100% - 2.25rem))"
+            : "translate(-50%, 0)",
+          opacity: isNavHidden ? 0 : 1,
+          transitionTimingFunction: "cubic-bezier(0.16, 1, 0.3, 1)",
+          willChange: "transform, opacity",
+        }}
+      >
         <div
-           className={`pointer-events-auto h-16 md:h-16 rounded-full border transition-all duration-300 bg-background/90 ${
+           className={`${isNavHidden ? "pointer-events-none" : "pointer-events-auto"} h-16 md:h-16 rounded-full border transition-all duration-300 bg-background/90 ${
              scrolled 
                ? "shadow-lg shadow-black/10 dark:shadow-black/50 border-primary/30 scale-[0.97] -translate-y-0.5" 
                : "border-border/40 scale-100 translate-y-0"
@@ -692,7 +737,15 @@ export default function Navigation() {
       </header>
 
       {/* Spacer to prevent content from hiding behind fixed nav */}
-      {pathname !== '/' && <div className="h-16 md:h-20" />}
+      {pathname !== '/' && (
+        <div
+          aria-hidden="true"
+          className={`transition-[height] duration-500 ${
+            isNavHidden ? "h-0" : "h-16 md:h-20"
+          }`}
+          style={{ transitionTimingFunction: "cubic-bezier(0.16, 1, 0.3, 1)" }}
+        />
+      )}
     </>
   )
 }

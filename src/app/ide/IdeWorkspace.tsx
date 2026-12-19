@@ -6,6 +6,7 @@ import Image from "next/image";
 import {
   AlertTriangle,
   Check,
+  ChevronUp,
   Clock,
   Cloud,
   CloudUpload,
@@ -48,6 +49,7 @@ import {
   type IdeFile,
 } from "@/lib/ide-files";
 import { normalizeIdeCloudFiles } from "@/lib/ide-cloud";
+import { readIdeNavCollapsed, writeIdeNavCollapsed } from "@/lib/ide-nav-state";
 import {
   detectIdeFileType,
   type IdeFileTypeInfo,
@@ -449,6 +451,7 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
   const [isImporting, setIsImporting] = useState(false);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isNavCollapsed, setIsNavCollapsed] = useState(false);
   const [isConsoleOpen, setIsConsoleOpen] = useState(true);
   const [isMarlineOpen, setIsMarlineOpen] = useState(false);
   const [marlineWidth, setMarlineWidth] = useState(MARLINE_DEFAULT_WIDTH);
@@ -470,6 +473,7 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
       setIsSidebarCollapsed(
         window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "true"
       );
+      setIsNavCollapsed(readIdeNavCollapsed());
       setIsConsoleOpen(
         window.localStorage.getItem(CONSOLE_STORAGE_KEY) !== "false"
       );
@@ -1434,6 +1438,14 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
     });
   }
 
+  function toggleIdeNavigation() {
+    setIsNavCollapsed((current) => {
+      const next = !current;
+      writeIdeNavCollapsed(next);
+      return next;
+    });
+  }
+
   const handleMarlineApply = useCallback(
     (actions: MarlineEditAction[], messageId: string): MarlineActionResult[] => {
       const snapshot = {
@@ -1586,7 +1598,10 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
 
   return (
     <main
-      className="ide-scroll-root relative h-[calc(100dvh-4rem)] min-h-[600px] w-full overflow-hidden md:h-[calc(100dvh-5rem)]"
+      className={cn(
+        "ide-scroll-root relative h-[calc(100dvh-4rem)] min-h-[600px] w-full overflow-hidden md:h-[calc(100dvh-5rem)]",
+        isNavCollapsed && "ide-workspace-fullscreen"
+      )}
       data-lenis-prevent
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
@@ -1612,6 +1627,30 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
         aria-hidden="true"
         className="pointer-events-none absolute -right-24 bottom-0 h-72 w-72 rounded-full bg-primary/5 blur-3xl"
       />
+
+      <div className="group absolute left-1/2 top-0 z-40 flex h-7 w-44 -translate-x-1/2 justify-center">
+        <button
+          type="button"
+          onClick={toggleIdeNavigation}
+          aria-label={isNavCollapsed ? "Show navigation bar" : "Hide navigation bar"}
+          aria-expanded={!isNavCollapsed}
+          aria-controls="chameleon-site-navigation"
+          title={isNavCollapsed ? "Show navigation bar" : "Hide navigation bar"}
+          className={cn(
+            "pointer-events-auto flex h-5 items-center justify-center rounded-b-lg border border-t-0 border-border/60 bg-card/95 px-2.5 text-muted-foreground shadow-md shadow-black/10 backdrop-blur-md transition-all duration-300 ease-out hover:border-primary/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
+            isNavCollapsed
+              ? "translate-y-0 opacity-55 hover:opacity-100"
+              : "-translate-y-1 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 focus-visible:translate-y-0 focus-visible:opacity-100"
+          )}
+        >
+          <ChevronUp
+            className={cn(
+              "h-3.5 w-3.5 transition-transform duration-300",
+              isNavCollapsed && "rotate-180"
+            )}
+          />
+        </button>
+      </div>
 
       {isDraggingFiles ? (
         <div className="pointer-events-none absolute inset-2.5 z-50 flex items-center justify-center rounded-[24px] border-2 border-dashed border-primary/60 bg-background/85 p-6 backdrop-blur-md md:inset-4">

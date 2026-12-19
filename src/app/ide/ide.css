@@ -2,6 +2,20 @@
   height: 100%;
 }
 
+.ide-scroll-root {
+  transition: height 500ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ide-scroll-root.ide-workspace-fullscreen {
+  height: 100dvh;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ide-scroll-root {
+    transition: none;
+  }
+}
+
 .ide-code-surface .cm-editor {
   height: 100%;
   font-size: var(--ide-code-font-size, 13.5px);
