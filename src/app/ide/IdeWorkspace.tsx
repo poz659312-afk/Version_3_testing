@@ -40,6 +40,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import {
   MAX_IDE_FILES,
+  MAX_IDE_FILE_LABEL,
   MAX_IMPORT_FILE_BYTES,
   cleanIdeFileName,
   createIdeFile,
@@ -1328,7 +1329,7 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
 
       if (candidates.length === 0) {
         const reasons = [
-          skippedForSize > 0 ? `${skippedForSize} larger than 5 MB` : "",
+          skippedForSize > 0 ? `${skippedForSize} larger than ${MAX_IDE_FILE_LABEL}` : "",
           skippedBinary > 0 ? `${skippedBinary} binary` : "",
           skippedRead > 0 ? `${skippedRead} unreadable` : "",
           skippedOverflow > 0
@@ -1380,7 +1381,7 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
         (candidates.length - importedFiles.length);
       if (skippedTotal > 0) {
         toast.message("Some files were skipped", {
-          description: `Use text/code files up to 5 MB, with a maximum of ${MAX_IDE_FILES} files.`,
+          description: `Use text/code files up to ${MAX_IDE_FILE_LABEL}, with a maximum of ${MAX_IDE_FILES} files.`,
         });
       }
     } finally {
@@ -1662,7 +1663,7 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
               Drop files to import
             </p>
             <p className="mt-1 text-[11px] text-muted-foreground">
-              Any text or code extension · up to 5 MB per file
+              Any text or code extension · up to {MAX_IDE_FILE_LABEL} per file
             </p>
           </div>
         </div>

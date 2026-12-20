@@ -1,5 +1,7 @@
 import {
   MAX_IDE_FILES,
+  MAX_IDE_FILE_BYTES,
+  MAX_IDE_FILE_LABEL,
   cleanIdeFileName,
   getIdeFileNameError,
   type IdeFile,
@@ -7,9 +9,10 @@ import {
 import { detectIdeFileType } from "./ide-languages";
 import { parseNotebookContent } from "./ide-notebook";
 
-export const MAX_IDE_CLOUD_FILE_BYTES = 5 * 1024 * 1024;
+export const MAX_IDE_CLOUD_FILE_BYTES = MAX_IDE_FILE_BYTES;
 export const MAX_IDE_STDIN_BYTES = 16 * 1024;
-export const MAX_IDE_ACCOUNT_BYTES = 10 * 1024 * 1024;
+export const MAX_IDE_ACCOUNT_LABEL = "20 MB";
+export const MAX_IDE_ACCOUNT_BYTES = 20 * 1024 * 1024;
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -150,7 +153,7 @@ export function parseIdeCloudFileInput(raw: unknown): {
   }
 
   if (getIdeCloudByteLength(content) > MAX_IDE_CLOUD_FILE_BYTES) {
-    return { error: `${name} is too large. The limit is 5 MB per file.` };
+    return { error: `${name} is too large. The limit is ${MAX_IDE_FILE_LABEL} per file.` };
   }
 
   if (getIdeCloudByteLength(stdin) > MAX_IDE_STDIN_BYTES) {

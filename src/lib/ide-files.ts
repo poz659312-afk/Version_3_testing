@@ -13,7 +13,10 @@ export interface IdeFile {
 }
 
 export const MAX_IDE_FILES = 100;
-export const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024;
+export const MAX_IDE_FILE_MB = 10;
+export const MAX_IDE_FILE_BYTES = MAX_IDE_FILE_MB * 1024 * 1024;
+export const MAX_IMPORT_FILE_BYTES = MAX_IDE_FILE_BYTES;
+export const MAX_IDE_FILE_LABEL = `${MAX_IDE_FILE_MB} MB`;
 
 export function createIdeFileId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {

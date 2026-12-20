@@ -5,6 +5,7 @@ import { checkRateLimit, RateLimitTier } from "@/lib/rate-limit";
 import { MAX_IDE_FILES } from "@/lib/ide-files";
 import {
   MAX_IDE_ACCOUNT_BYTES,
+  MAX_IDE_ACCOUNT_LABEL,
   getIdeCloudByteLength,
   isIdeUuid,
   mapIdeCloudRow,
@@ -42,8 +43,7 @@ function mapSaveRpcError(error: { code?: string; message?: string } | null) {
   if (code === "23514" && /quota/i.test(message)) {
     return noStoreJson(
       {
-        error:
-          "Cloud storage quota exceeded (10 MB per account). Delete some files or reduce notebook outputs.",
+        error: `Cloud storage quota exceeded (${MAX_IDE_ACCOUNT_LABEL} per account). Delete some files or reduce notebook outputs.`,
       },
       413
     );
@@ -148,7 +148,7 @@ export async function PUT(request: NextRequest) {
       contentLength > MAX_IDE_ACCOUNT_BYTES * 3
     ) {
       return noStoreJson(
-        { error: "Cloud storage quota exceeded (10 MB per account)." },
+        { error: `Cloud storage quota exceeded (${MAX_IDE_ACCOUNT_LABEL} per account).` },
         413
       );
     }
@@ -225,7 +225,7 @@ export async function PUT(request: NextRequest) {
 
       if (totalBytes > MAX_IDE_ACCOUNT_BYTES) {
         return noStoreJson(
-          { error: "Cloud storage quota exceeded (10 MB per account)." },
+          { error: `Cloud storage quota exceeded (${MAX_IDE_ACCOUNT_LABEL} per account).` },
           413
         );
       }
