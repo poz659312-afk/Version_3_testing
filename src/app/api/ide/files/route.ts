@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerStudentSessionUncached } from "@/lib/auth-server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { checkRateLimit, RateLimitTier } from "@/lib/rate-limit";
-import { MAX_IDE_FILES } from "@/lib/ide-files";
+import { MAX_IDE_FILES, MAX_IDE_FILE_LABEL } from "@/lib/ide-files";
+import { getIdeErrorMessage } from "@/lib/ide-errors";
 import {
   MAX_IDE_ACCOUNT_BYTES,
   MAX_IDE_ACCOUNT_LABEL,
@@ -27,9 +28,13 @@ function noStoreJson(body: unknown, status = 200) {
   });
 }
 
-function mapSaveRpcError(error: { code?: string; message?: string } | null) {
-  const code = error?.code ?? "";
-  const message = error?.message ?? "";
+function mapSaveRpcError(error: unknown) {
+  const record =
+    error && typeof error === "object"
+      ? (error as Record<string, unknown>)
+      : {};
+  const code = typeof record.code === "string" ? record.code : "";
+  const message = getIdeErrorMessage(record.message ?? error, "");
 
   if (code === "28000") {
     return noStoreJson({ error: "Sign in to save your workspace." }, 401);
@@ -46,6 +51,20 @@ function mapSaveRpcError(error: { code?: string; message?: string } | null) {
         error: `Cloud storage quota exceeded (${MAX_IDE_ACCOUNT_LABEL} per account). Delete some files or reduce notebook outputs.`,
       },
       413
+    );
+  }
+  if (code === "23514" && /content_size|too large|size/i.test(message)) {
+    return noStoreJson(
+      {
+        error: `A file is too large to save. The limit is ${MAX_IDE_FILE_LABEL} per file.`,
+      },
+      413
+    );
+  }
+  if (code === "PGRST202" || code === "42883") {
+    return noStoreJson(
+      { error: "Cloud save is unavailable right now. Please try again later." },
+      503
     );
   }
   if (code === "23514" || code === "22023") {

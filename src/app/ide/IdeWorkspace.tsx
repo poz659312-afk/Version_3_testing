@@ -50,6 +50,7 @@ import {
   type IdeFile,
 } from "@/lib/ide-files";
 import { normalizeIdeCloudFiles } from "@/lib/ide-cloud";
+import { getIdeErrorMessage } from "@/lib/ide-errors";
 import { readIdeNavCollapsed, writeIdeNavCollapsed } from "@/lib/ide-nav-state";
 import {
   detectIdeFileType,
@@ -505,7 +506,14 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
 
         const data = await response.json().catch(() => null);
         if (!response.ok) {
-          throw new Error(data?.error || "Couldn't load your cloud workspace.");
+          throw new Error(
+            getIdeErrorMessage(
+              data && typeof data === "object" && "error" in data
+                ? (data as { error?: unknown }).error
+                : data,
+              "Couldn't load your cloud workspace."
+            )
+          );
         }
         if (cancelled) return;
 
@@ -521,9 +529,7 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
         if (cancelled) return;
         console.error("Failed to load IDE workspace:", error);
         toast.error(
-          error instanceof Error
-            ? error.message
-            : "Couldn't load your cloud workspace."
+          getIdeErrorMessage(error, "Couldn't load your cloud workspace.")
         );
       } finally {
         if (!cancelled && !redirecting) setHydrated(true);
@@ -1075,11 +1081,28 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
       const data = await response.json().catch(() => null);
       if (!response.ok) {
         throw new Error(
-          data?.error || "Couldn't save your workspace. Try again."
+          getIdeErrorMessage(
+            data && typeof data === "object" && "error" in data
+              ? (data as { error?: unknown }).error
+              : data,
+            "Couldn't save your workspace. Try again."
+          )
         );
       }
 
-      const serverFiles = normalizeIdeCloudFiles(data?.files);
+      if (
+        !data ||
+        typeof data !== "object" ||
+        !Array.isArray((data as { files?: unknown }).files)
+      ) {
+        throw new Error(
+          "Unexpected response while saving your workspace. Please try again."
+        );
+      }
+
+      const serverFiles = normalizeIdeCloudFiles(
+        (data as { files?: unknown }).files
+      );
       const latestFiles = filesRef.current;
       const serverIds = new Set(serverFiles.map((file) => file.id));
       const mergedFiles: IdeFile[] = [];
@@ -1129,9 +1152,7 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
       console.error("Failed to save IDE workspace:", error);
       setSaveState("error");
       toast.error(
-        error instanceof Error
-          ? error.message
-          : "Couldn't save your workspace. Try again."
+        getIdeErrorMessage(error, "Couldn't save your workspace. Try again.")
       );
       return false;
     } finally {
@@ -1168,7 +1189,12 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
       const data = await response.json().catch(() => null);
       if (!response.ok || !data) {
         throw new Error(
-          data?.error || "Couldn't update sharing for this file."
+          getIdeErrorMessage(
+            data && typeof data === "object" && "error" in data
+              ? (data as { error?: unknown }).error
+              : data,
+            "Couldn't update sharing for this file."
+          )
         );
       }
 
@@ -1190,10 +1216,10 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
         nextShareEnabled ? "Read-only link created." : "Share link revoked."
       );
     } catch (error) {
-      const message =
-        error instanceof Error
-          ? error.message
-          : "Couldn't update sharing for this file.";
+      const message = getIdeErrorMessage(
+        error,
+        "Couldn't update sharing for this file."
+      );
       setShareError(message);
       toast.error(message);
     } finally {
