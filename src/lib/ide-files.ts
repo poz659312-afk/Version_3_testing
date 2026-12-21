@@ -1,5 +1,6 @@
 import { detectIdeFileType } from "./ide-languages";
 import { createEmptyNotebookContent } from "./ide-notebook";
+import { createIdeFileTemplate } from "./ide-templates";
 
 export interface IdeFile {
   id: string;
@@ -63,16 +64,23 @@ export function getIdeFileNameError(
   return null;
 }
 
-export function createIdeFile(rawName: string): IdeFile {
+export interface CreateIdeFileOptions {
+  withTemplate?: boolean;
+}
+
+export function createIdeFile(
+  rawName: string,
+  options: CreateIdeFileOptions = {}
+): IdeFile {
   const name = cleanIdeFileName(rawName);
   const fileType = detectIdeFileType(name);
+  const withTemplate = options.withTemplate !== false;
   const now = Date.now();
 
   return {
     id: createIdeFileId(),
     name,
-    content:
-      fileType.kind === "jupyter" ? createEmptyNotebookContent() : "",
+    content: withTemplate ? createIdeFileTemplate(name, fileType) : "",
     stdin: "",
     createdAt: now,
     updatedAt: now,
@@ -122,7 +130,7 @@ export function createImportedIdeFile(
   rawName: string,
   content: string
 ): IdeFile {
-  const file = createIdeFile(rawName);
+  const file = createIdeFile(rawName, { withTemplate: false });
   const fileType = detectIdeFileType(file.name);
 
   return {

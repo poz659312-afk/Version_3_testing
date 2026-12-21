@@ -1,11 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import {
   AlertTriangle,
   Check,
+  ChevronDown,
   ChevronUp,
   Clock,
   Cloud,
@@ -81,6 +83,10 @@ import {
 
 const SIDEBAR_STORAGE_KEY = "chameleon_ide_sidebar_collapsed";
 const CONSOLE_STORAGE_KEY = "chameleon_ide_console_open";
+const CONSOLE_HEIGHT_STORAGE_KEY = "chameleon_ide_console_height";
+const CONSOLE_DEFAULT_HEIGHT = 240;
+const CONSOLE_MIN_HEIGHT = 140;
+const CONSOLE_MAX_HEIGHT = 560;
 const MARLINE_OPEN_STORAGE_KEY = "chameleon_ide_marline_open";
 const MARLINE_WIDTH_STORAGE_KEY = "chameleon_ide_marline_width";
 const MARLINE_DEFAULT_WIDTH = 392;
@@ -90,6 +96,10 @@ const EXTENSION_HINTS = [".py", ".java", ".ipynb", ".js", ".cpp", ".r", ".md", "
 
 function clampMarlineWidth(width: number): number {
   return Math.min(MARLINE_MAX_WIDTH, Math.max(MARLINE_MIN_WIDTH, Math.round(width)));
+}
+
+function clampConsoleHeight(height: number): number {
+  return Math.min(CONSOLE_MAX_HEIGHT, Math.max(CONSOLE_MIN_HEIGHT, Math.round(height)));
 }
 
 type SaveState = "idle" | "saving" | "saved" | "error";
@@ -458,6 +468,7 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isNavCollapsed, setIsNavCollapsed] = useState(false);
   const [isConsoleOpen, setIsConsoleOpen] = useState(true);
+  const [consoleHeight, setConsoleHeight] = useState(CONSOLE_DEFAULT_HEIGHT);
   const [isMarlineOpen, setIsMarlineOpen] = useState(false);
   const [marlineWidth, setMarlineWidth] = useState(MARLINE_DEFAULT_WIDTH);
   const marlineSnapshotsRef = useRef<
@@ -482,6 +493,12 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
       setIsConsoleOpen(
         window.localStorage.getItem(CONSOLE_STORAGE_KEY) !== "false"
       );
+      const storedConsoleHeight = Number(
+        window.localStorage.getItem(CONSOLE_HEIGHT_STORAGE_KEY)
+      );
+      if (Number.isFinite(storedConsoleHeight) && storedConsoleHeight > 0) {
+        setConsoleHeight(clampConsoleHeight(storedConsoleHeight));
+      }
       setIsMarlineOpen(
         window.localStorage.getItem(MARLINE_OPEN_STORAGE_KEY) === "true"
       );
@@ -549,10 +566,11 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
     if (!hydrated) return;
     try {
       window.localStorage.setItem(CONSOLE_STORAGE_KEY, String(isConsoleOpen));
+      window.localStorage.setItem(CONSOLE_HEIGHT_STORAGE_KEY, String(consoleHeight));
     } catch (error) {
       console.error("Failed to save console preference:", error);
     }
-  }, [isConsoleOpen, hydrated]);
+  }, [isConsoleOpen, consoleHeight, hydrated]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -651,6 +669,27 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
     stopRequestedRef.current = true;
     cancel();
   }, []);
+  const beginConsoleResize = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      const startY = event.clientY;
+      const startHeight = consoleHeight;
+      const handleMove = (moveEvent: PointerEvent) => {
+        setConsoleHeight(
+          clampConsoleHeight(startHeight + (startY - moveEvent.clientY))
+        );
+      };
+      const handleUp = () => {
+        window.removeEventListener("pointermove", handleMove);
+        window.removeEventListener("pointerup", handleUp);
+        window.removeEventListener("pointercancel", handleUp);
+      };
+      window.addEventListener("pointermove", handleMove);
+      window.addEventListener("pointerup", handleUp);
+      window.addEventListener("pointercancel", handleUp);
+    },
+    [consoleHeight]
+  );
   const dialogPreviewName = nameInput.trim() || "untitled";
   const dialogType = nameInput.trim() ? detectIdeFileType(nameInput) : null;
   const nameError =
@@ -1831,7 +1870,8 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
                       <FilePlus2 className="h-5 w-5 text-muted-foreground" />
                       <p className="text-xs font-medium">No files yet</p>
                       <p className="text-[11px] leading-relaxed text-muted-foreground">
-                        Create a blank file or import one from your device.
+                        Create a file with a starter template or import one from your
+                        device.
                       </p>
                       <div className="mt-1 flex flex-wrap items-center justify-center gap-1.5">
                         <Button
@@ -2296,7 +2336,6 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
                           onRunCell={(index) => void runActiveFile(index)}
                           isRunning={isRunning}
                           runningCellIndex={runningCellIndex}
-                          hasFloatingConsole={isConsoleOpen}
                           kernelState={kernelState}
                           onRestartKernel={() => void restartNotebookKernel()}
                           onStop={stopActiveRun}
@@ -2340,44 +2379,49 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
                             onChange={updateActiveContent}
                             onCursorChange={setCursor}
                             placeholder={editorPlaceholder}
-                            className={
-                              isConsoleOpen ? "ide-code-console-open" : undefined
-                            }
                           />
                         </div>
                       )}
                     </div>
 
-                    {activeType.kind === "markdown" ? null : isConsoleOpen ? (
-                      <div className="pointer-events-none absolute inset-x-2 bottom-2 z-30 flex justify-end md:inset-x-3 md:bottom-3">
-                        <div className="pointer-events-auto flex h-[clamp(190px,32vh,320px)] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-border/70 bg-card/95 shadow-2xl shadow-black/15 backdrop-blur-xl">
-                          <ConsolePanel
-                            activeFile={activeFile}
-                            activeType={activeType}
-                            runState={activeRunState}
-                            consoleTab={consoleTab}
-                            onTabChange={setConsoleTab}
-                            onStdinChange={updateActiveStdin}
-                            isRunningOtherFile={isRunning && runningFileId !== activeFile.id}
-                            onClose={() => setIsConsoleOpen(false)}
-                            onStop={stopActiveRun}
-                          />
-                        </div>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setIsConsoleOpen(true)}
-                        className="absolute bottom-3 right-3 z-30 inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-card/95 px-3 py-1.5 text-[11px] font-medium text-muted-foreground shadow-lg backdrop-blur-md transition-colors hover:border-primary/40 hover:text-foreground"
-                        title="Open console"
-                        aria-label="Open console"
+                    {activeType.kind === "markdown" ? null : (
+                    <div
+                      aria-hidden={!isConsoleOpen}
+                      className={cn(
+                        "flex shrink-0 flex-col overflow-hidden bg-card/50 transition-[height,opacity] duration-200 ease-out",
+                        isConsoleOpen
+                          ? "border-t border-border/60 opacity-100"
+                          : "pointer-events-none border-t-0 opacity-0"
+                      )}
+                      style={{
+                        height: isConsoleOpen ? consoleHeight : 0,
+                        maxHeight: "58%",
+                      }}
+                    >
+                      <div
+                        role="separator"
+                        aria-orientation="horizontal"
+                        aria-label="Resize console"
+                        title="Drag to resize console"
+                        onPointerDown={beginConsoleResize}
+                        className="flex h-2 shrink-0 cursor-row-resize touch-none items-center justify-center transition-colors hover:bg-primary/10"
                       >
-                        <Terminal className="h-3.5 w-3.5 text-primary" />
-                        Console
-                        {activeRunState.status === "running" ? (
-                          <Loader2 className="h-3 w-3 animate-spin text-primary" />
-                        ) : null}
-                      </button>
+                        <span className="h-1 w-10 rounded-full bg-border" />
+                      </div>
+                      <div className="min-h-0 flex-1">
+                        <ConsolePanel
+                          activeFile={activeFile}
+                          activeType={activeType}
+                          runState={activeRunState}
+                          consoleTab={consoleTab}
+                          onTabChange={setConsoleTab}
+                          onStdinChange={updateActiveStdin}
+                          isRunningOtherFile={isRunning && runningFileId !== activeFile.id}
+                          onClose={() => setIsConsoleOpen(false)}
+                          onStop={stopActiveRun}
+                        />
+                      </div>
+                    </div>
                     )}
                   </div>
                 ) : (
@@ -2387,11 +2431,11 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
                         <FileCode2 className="h-5 w-5" />
                       </div>
                       <h2 className="mt-4 text-base font-semibold text-foreground">
-                        Start from a blank file
+                        Create a file to get started
                       </h2>
                       <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                        There are no templates or pre-made examples. Create a blank file or
-                        import a local file with any extension like{" "}
+                        New files open with a starter template for their language.
+                        Imported files are loaded exactly as they are, with any extension like{" "}
                         <span className="font-mono text-foreground/80">.py</span>,{" "}
                         <span className="font-mono text-foreground/80">.java</span>, or{" "}
                         <span className="font-mono text-foreground/80">.ipynb</span>.
@@ -2471,6 +2515,37 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
                     {activeFile ? (
                       <span className="hidden font-mono md:inline">UTF-8</span>
                     ) : null}
+                    <button
+                      type="button"
+                      onClick={() => setIsConsoleOpen((open) => !open)}
+                      disabled={!activeFile || activeType?.kind === "markdown"}
+                      aria-expanded={isConsoleOpen}
+                      title={
+                        activeType?.kind === "markdown"
+                          ? "Console is unavailable for Markdown files"
+                          : isConsoleOpen
+                            ? "Collapse console"
+                            : "Expand console"
+                      }
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-background/60 px-2.5 py-1 text-[11px] font-medium transition-colors hover:border-primary/40 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50",
+                        isConsoleOpen ? "text-foreground" : "text-muted-foreground"
+                      )}
+                    >
+                      {activeRunState.status === "running" ||
+                      (isRunning && activeFile && runningFileId !== activeFile.id) ? (
+                        <Loader2 className="h-3 w-3 animate-spin text-primary" />
+                      ) : (
+                        <Terminal className="h-3 w-3 text-primary" />
+                      )}
+                      Console
+                      <ChevronDown
+                        className={cn(
+                          "h-3 w-3 transition-transform",
+                          !isConsoleOpen && "rotate-180"
+                        )}
+                      />
+                    </button>
                     <IdeSettingsMenu />
                     <span className="inline-flex items-center gap-1.5">
                       <UserRound className="h-3 w-3" />
@@ -2515,8 +2590,8 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
                     {dialogMode === "rename" ? "Rename file" : "Create a new file"}
                   </DialogTitle>
                   <DialogDescription className="mt-0.5 text-xs">
-                    Every file starts empty. The extension sets its language and icon
-                    automatically.
+                    The extension sets the language and icon automatically, and adds a
+                    starter template.
                   </DialogDescription>
                 </div>
               </div>
@@ -2550,7 +2625,8 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
                 </p>
               ) : null}
               <p className="text-[11px] text-muted-foreground">
-                Detected from the extension — no starter code or examples are added.
+                Starter code is added automatically for supported languages. Java class
+                names match the file name.
               </p>
               <div className="flex flex-wrap gap-1.5 pt-1">
                 {EXTENSION_HINTS.map((extension) => (
