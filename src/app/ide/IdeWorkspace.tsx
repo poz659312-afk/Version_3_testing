@@ -184,6 +184,8 @@ interface RunResponse {
 
 interface IdeWorkspaceProps {
   userName?: string;
+  initialFileId?: string;
+  openedFromDrive?: boolean;
 }
 
 function formatMemory(kb: number | null): string {
@@ -565,7 +567,11 @@ function TerminalPanel({
   );
 }
 
-export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
+export default function IdeWorkspace({
+  userName,
+  initialFileId,
+  openedFromDrive = false,
+}: IdeWorkspaceProps) {
   const router = useRouter();
   const [hydrated, setHydrated] = useState(false);
   const [files, setFiles] = useState<IdeFile[]>([]);
@@ -679,7 +685,15 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
         const loaded = normalizeIdeCloudFiles(data?.files);
         setFiles(loaded);
         setSavedFiles(loaded);
-        setActiveFileId(loaded[0]?.id ?? null);
+        const requestedFile = initialFileId
+          ? loaded.find((file) => file.id === initialFileId)
+          : undefined;
+        setActiveFileId(requestedFile?.id ?? loaded[0]?.id ?? null);
+        if (openedFromDrive && requestedFile) {
+          toast.success(
+            "This is your IDE copy. Edits here don't sync back to Drive."
+          );
+        }
         if (loaded.length > 0) {
           setSaveState("saved");
           setLastSavedAt(Math.max(...loaded.map((file) => file.updatedAt)));
@@ -699,7 +713,7 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
     return () => {
       cancelled = true;
     };
-  }, [router]);
+  }, [initialFileId, openedFromDrive, router]);
 
   useEffect(() => {
     if (!hydrated) return;

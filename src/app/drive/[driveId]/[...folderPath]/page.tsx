@@ -63,6 +63,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { toast } from "sonner"
+import { DriveOpenInIdeMenuItem } from "@/components/drive-open-in-ide"
 import dynamic from "next/dynamic"
 const AIModal = dynamic(() => import("@/components/AIModal"), { ssr: false })
 const ScrollAnimatedSection = dynamic(() => import("@/components/scroll-animated-section"), { ssr: false })
@@ -1087,6 +1088,7 @@ export default function DrivePage() {
                                       Summarize with AI
                                     </DropdownMenuItem>
                                   )}
+                                  <DriveOpenInIdeMenuItem file={file} />
                                   <DropdownMenuItem onClick={() => handleDownload(file)} className="cursor-pointer">
                                     <Download className="w-4 h-4 mr-2" />
                                     Download
@@ -1181,6 +1183,7 @@ export default function DrivePage() {
                                   Summarize with AI
                                 </DropdownMenuItem>
                               )}
+                              <DriveOpenInIdeMenuItem file={file} />
                               <DropdownMenuItem onClick={() => handleDownload(file)} className="cursor-pointer">
                                 <Download className="w-4 h-4 mr-2" />
                                 Download

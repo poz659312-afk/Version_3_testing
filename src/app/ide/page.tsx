@@ -12,7 +12,11 @@ export const metadata: Metadata = {
 
 export const dynamic = "force-dynamic";
 
-export default async function IdePage() {
+export default async function IdePage({
+  searchParams,
+}: {
+  searchParams?: { file?: string; source?: string };
+}) {
   const session = await getServerStudentSession();
 
   if (!session) {
@@ -21,7 +25,11 @@ export default async function IdePage() {
 
   return (
     <IdeSettingsProvider>
-      <IdeWorkspace userName={session.username ?? "Student"} />
+      <IdeWorkspace
+        userName={session.username ?? "Student"}
+        initialFileId={searchParams?.file}
+        openedFromDrive={searchParams?.source === "drive"}
+      />
     </IdeSettingsProvider>
   );
 }
