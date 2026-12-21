@@ -1,5 +1,5 @@
 export type IdeLanguageId = "python" | "javascript" | "java" | "r" | "cpp";
-export type IdeFileKind = IdeLanguageId | "jupyter" | "plain";
+export type IdeFileKind = IdeLanguageId | "jupyter" | "markdown" | "plain";
 
 export interface IdeLanguageConfig {
   id: IdeLanguageId;
@@ -145,10 +145,13 @@ export function detectIdeFileType(filename: string): IdeFileTypeInfo {
 
   const preview = previewTypes[extension];
   if (preview) {
+    const isMarkdown = extension === ".md" || extension === ".mdx";
     return {
-      kind: "plain",
+      kind: isMarkdown ? "markdown" : "plain",
       label: preview.label,
-      description: "Preview only — execution is not supported",
+      description: isMarkdown
+        ? "Markdown preview with LaTeX support"
+        : "Preview only — execution is not supported",
       runtime: null,
       runnable: false,
       color: preview.color,
