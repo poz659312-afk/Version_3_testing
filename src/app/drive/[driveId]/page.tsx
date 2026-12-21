@@ -5,6 +5,7 @@
 import { useState, useEffect, useMemo, useRef, useDeferredValue } from "react";
 import Image from "next/image";
 import { toast } from "sonner";
+import { DriveOpenInIdeMenuItem } from "@/components/drive-open-in-ide";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -1003,6 +1004,7 @@ export default function DriveRootPage() {
                                           Summarize with AI
                                         </DropdownMenuItem>
                                       )}
+                                      <DriveOpenInIdeMenuItem file={file} />
                                       <DropdownMenuItem onClick={() => handleDownload(file)} className="cursor-pointer">
                                         <Download className="w-4 h-4 mr-2" />
                                         Download
@@ -1100,6 +1102,7 @@ export default function DriveRootPage() {
                                       Summarize with AI
                                     </DropdownMenuItem>
                                   )}
+                                  <DriveOpenInIdeMenuItem file={file} />
                                   <DropdownMenuItem onClick={() => handleDownload(file)} className="cursor-pointer">
                                     <Download className="w-4 h-4 mr-2" />
                                     Download
