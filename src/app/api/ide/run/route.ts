@@ -9,6 +9,7 @@ import {
   type Judge0Status,
   type Judge0Submission,
 } from "@/lib/ide-runner";
+import { buildInteractiveSource } from "@/lib/ide-interactive";
 import { getServerStudentSessionUncached } from "@/lib/auth-server";
 import {
   checkRateLimit,
@@ -226,6 +227,7 @@ export async function POST(request: NextRequest) {
   }
 
   const stdin = typeof input.stdin === "string" ? input.stdin : "";
+  const interactive = input.interactive === true;
   const stdinBytes = new TextEncoder().encode(stdin).length;
 
   if (stdinBytes > MAX_STDIN_BYTES) {
@@ -340,6 +342,8 @@ export async function POST(request: NextRequest) {
       "base64"
     );
     sourceCode = buildNotebookRunnerSource(encodedPayload);
+  } else if (interactive) {
+    sourceCode = buildInteractiveSource(language.id, code);
   }
 
   const controller = new AbortController();

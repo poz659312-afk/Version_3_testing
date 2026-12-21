@@ -41,6 +41,10 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { MarlineMarkdownRenderer } from "@/components/MarlineMarkdownRenderer"
 import { getStudentSession, type StudentUser } from "@/lib/auth"
+import {
+  DAILY_AI_CREDITS,
+  MARLINE_MIN_CREDITS_PER_MESSAGE,
+} from "@/lib/marline-credit-policy"
 import { Lock, ShieldAlert, Clock } from "lucide-react"
 import { ThemeSwitcher } from "@/components/theme-switcher"
 import {
@@ -66,8 +70,6 @@ interface ChatSession {
   createdAt: string
   isPinned?: boolean
 }
-
-const DAILY_QUESTION_LIMIT = 20
 
 function stripThinkingProcess(text?: string | null): string {
   if (!text || typeof text !== "string") return text || ""
@@ -262,7 +264,7 @@ const MarlineChatInput = React.memo(function MarlineChatInput({
         {dailyLimitExceeded && (
           <div className="p-3 rounded-2xl bg-destructive/15 border border-destructive/35 text-destructive text-xs font-bold flex items-center gap-2.5 backdrop-blur-xl shadow-lg">
             <ShieldAlert className="w-4 h-4 shrink-0" />
-            <span>لقد استنفدت حد الأسئلة اليومي ({dailyLimit}/{dailyLimit} أسئلة). يرجى العودة غداً للمزيد من الإرشاد الأكاديمي!</span>
+            <span>لقد استنفدت رصيد الذكاء الاصطناعي اليومي. كل رسالة تستهلك {MARLINE_MIN_CREDITS_PER_MESSAGE} نقاط على الأقل من أصل {dailyLimit} نقطة يومياً، ويتجدد الرصيد غداً.</span>
           </div>
         )}
 
@@ -278,7 +280,7 @@ const MarlineChatInput = React.memo(function MarlineChatInput({
             onKeyDown={handleKeyDown}
             placeholder={
               dailyLimitExceeded
-                ? `وصلت إلى الحد اليومي (${dailyLimit} أسئلة). يرجى العودة غداً...`
+                ? `وصلت إلى الحد اليومي للرصيد (${dailyLimit} نقطة). يرجى العودة غداً...`
                 : "اسأل مارلين عن جداول المذاكرة، الأكواد، أو استفسارات الكلية..."
             }
             rows={1}
@@ -306,8 +308,8 @@ const MarlineChatInput = React.memo(function MarlineChatInput({
 export default function MarlineAssistantPage() {
   const [user, setUser] = useState<StudentUser | null>(null)
   const [isAuthChecking, setIsAuthChecking] = useState<boolean>(true)
-  const [dailyUsage, setDailyUsage] = useState<number>(0)
-  const [dailyLimitExceeded, setDailyLimitExceeded] = useState<boolean>(false)
+  const [dailyRemaining, setDailyRemaining] = useState<number>(DAILY_AI_CREDITS)
+  const dailyLimitExceeded = dailyRemaining < MARLINE_MIN_CREDITS_PER_MESSAGE
 
   const [sessions, setSessions] = useState<ChatSession[]>([])
   const [activeSessionId, setActiveSessionId] = useState<string>("")
@@ -343,12 +345,18 @@ export default function MarlineAssistantPage() {
       setIsAuthChecking(false)
 
       if (student) {
-        const todayStr = new Date().toISOString().slice(0, 10)
-        const storageKey = `marline_daily_${student.auth_id}_${todayStr}`
-        const used = parseInt(localStorage.getItem(storageKey) || "0", 10)
-        setDailyUsage(used)
-        if (used >= DAILY_QUESTION_LIMIT) {
-          setDailyLimitExceeded(true)
+        try {
+          const creditsResponse = await fetch("/api/ai", { cache: "no-store" })
+          if (creditsResponse.ok) {
+            const creditsData = await creditsResponse.json().catch(() => null)
+            const remaining =
+              typeof creditsData?.credits === "number"
+                ? creditsData.credits
+                : DAILY_AI_CREDITS
+            setDailyRemaining(Math.max(0, remaining))
+          }
+        } catch (creditsError) {
+          console.error("Failed to load AI credits:", creditsError)
         }
       }
     }
@@ -570,21 +578,8 @@ export default function MarlineAssistantPage() {
     if (!textToSend || !textToSend.trim() || isLoading) return
     if (!user) return
 
-    // Check & increment daily usage limit
-    const todayStr = new Date().toISOString().slice(0, 10)
-    const storageKey = `marline_daily_${user.auth_id}_${todayStr}`
-    const currentUsed = parseInt(localStorage.getItem(storageKey) || "0", 10)
-
-    if (currentUsed >= DAILY_QUESTION_LIMIT) {
-      setDailyLimitExceeded(true)
+    if (dailyRemaining < MARLINE_MIN_CREDITS_PER_MESSAGE) {
       return
-    }
-
-    const newUsed = currentUsed + 1
-    localStorage.setItem(storageKey, newUsed.toString())
-    setDailyUsage(newUsed)
-    if (newUsed >= DAILY_QUESTION_LIMIT) {
-      setDailyLimitExceeded(true)
     }
 
     // Reset user scroll state on new prompt so view auto-scrolls down for new prompt
@@ -638,6 +633,14 @@ export default function MarlineAssistantPage() {
           }
         })
       })
+
+      const remainingCreditsHeader = response.headers.get("X-AI-Credits-Remaining")
+      if (remainingCreditsHeader !== null) {
+        const parsedRemaining = parseInt(remainingCreditsHeader, 10)
+        if (Number.isFinite(parsedRemaining)) {
+          setDailyRemaining(Math.max(0, parsedRemaining))
+        }
+      }
 
       if (!response.ok) {
         const errData = await response.json().catch(() => ({}))
@@ -1165,15 +1168,16 @@ export default function MarlineAssistantPage() {
             {/* Daily Usage Counter Badge */}
             <Badge
               variant="outline"
+              title={`كل رسالة تستهلك ${MARLINE_MIN_CREDITS_PER_MESSAGE} نقاط على الأقل`}
               className={`text-[11px] px-3 py-1 font-bold flex items-center gap-1.5 rounded-full backdrop-blur-md shrink-0 transition-colors ${
-                dailyUsage >= DAILY_QUESTION_LIMIT
+                dailyLimitExceeded
                   ? "bg-destructive/15 border-destructive/35 text-destructive animate-pulse"
                   : "bg-primary/10 border-primary/25 text-primary"
               }`}
             >
               <Clock className="w-3 h-3 shrink-0" />
               <span>
-                {Math.max(0, DAILY_QUESTION_LIMIT - dailyUsage)} / {DAILY_QUESTION_LIMIT}
+                {Math.max(0, dailyRemaining)} / {DAILY_AI_CREDITS}
               </span>
             </Badge>
 
@@ -1325,7 +1329,7 @@ export default function MarlineAssistantPage() {
           onSend={handleSend}
           isLoading={isLoading}
           dailyLimitExceeded={dailyLimitExceeded}
-          dailyLimit={DAILY_QUESTION_LIMIT}
+          dailyLimit={DAILY_AI_CREDITS}
         />
       </main>
     </div>

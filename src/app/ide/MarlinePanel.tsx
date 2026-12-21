@@ -30,6 +30,10 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import type { IdeFile } from "@/lib/ide-files";
 import {
+  DAILY_AI_CREDITS,
+  MARLINE_MIN_CREDITS_PER_MESSAGE,
+} from "@/lib/marline-credit-policy";
+import {
   buildMarlineContextFiles,
   getMarlineActionPreview,
   getVisibleMarlineText,
@@ -292,6 +296,7 @@ export default function MarlinePanel({
   const [scope, setScope] = useState<MarlineContextScope>("workspace");
   const [hydrated, setHydrated] = useState(false);
   const [isResizing, setIsResizing] = useState(false);
+  const [creditsRemaining, setCreditsRemaining] = useState<number | null>(null);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -307,6 +312,27 @@ export default function MarlinePanel({
     const node = shellRef.current;
     if (!node) return;
     node.toggleAttribute("inert", !isOpen);
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    const loadCredits = async () => {
+      try {
+        const response = await fetch("/api/ai", { cache: "no-store" });
+        if (!response.ok) return;
+        const data = await response.json().catch(() => null);
+        if (!cancelled && data && typeof data.credits === "number") {
+          setCreditsRemaining(Math.max(0, data.credits));
+        }
+      } catch (error) {
+        console.error("Failed to load AI credits:", error);
+      }
+    };
+    void loadCredits();
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen]);
 
   const activeFile = useMemo(
@@ -454,6 +480,16 @@ export default function MarlinePanel({
           body: JSON.stringify({ messages: history, context }),
           signal: controller.signal,
         });
+
+        const remainingCreditsHeader = response.headers.get(
+          "X-AI-Credits-Remaining"
+        );
+        if (remainingCreditsHeader !== null) {
+          const parsedRemaining = parseInt(remainingCreditsHeader, 10);
+          if (Number.isFinite(parsedRemaining)) {
+            setCreditsRemaining(Math.max(0, parsedRemaining));
+          }
+        }
 
         if (!response.ok) {
           const data = await response.json().catch(() => null);
@@ -762,18 +798,33 @@ export default function MarlinePanel({
           <FileCode2 className="h-3 w-3 shrink-0 text-primary" aria-hidden="true" />
           <span className="truncate">{contextSummary}</span>
         </span>
-        <button
-          type="button"
-          onClick={() =>
-            setScope((current) =>
-              current === "workspace" ? "active" : "workspace"
-            )
-          }
-          title="Switch what Marline can see: whole workspace or active file only"
-          className="shrink-0 rounded-full border border-border/60 bg-background/60 px-2 py-0.5 text-[10px] font-medium text-foreground/80 transition-colors hover:border-primary/40 hover:text-foreground"
-        >
-          {scope === "workspace" ? "All files" : "Active file"}
-        </button>
+        <span className="flex shrink-0 items-center gap-1.5">
+          {creditsRemaining !== null ? (
+            <span
+              title={`Each message costs at least ${MARLINE_MIN_CREDITS_PER_MESSAGE} credits. Credits reset daily.`}
+              className={cn(
+                "rounded-full border px-2 py-0.5 text-[10px] font-medium",
+                creditsRemaining < MARLINE_MIN_CREDITS_PER_MESSAGE
+                  ? "border-destructive/35 bg-destructive/10 text-destructive"
+                  : "border-border/60 bg-background/60 text-muted-foreground"
+              )}
+            >
+              {Math.max(0, creditsRemaining)}/{DAILY_AI_CREDITS}
+            </span>
+          ) : null}
+          <button
+            type="button"
+            onClick={() =>
+              setScope((current) =>
+                current === "workspace" ? "active" : "workspace"
+              )
+            }
+            title="Switch what Marline can see: whole workspace or active file only"
+            className="shrink-0 rounded-full border border-border/60 bg-background/60 px-2 py-0.5 text-[10px] font-medium text-foreground/80 transition-colors hover:border-primary/40 hover:text-foreground"
+          >
+            {scope === "workspace" ? "All files" : "Active file"}
+          </button>
+        </span>
       </div>
 
       <div

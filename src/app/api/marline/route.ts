@@ -8,6 +8,11 @@ import { marlineRouter } from "@/lib/marline/router";
 import { estimateTokens } from "@/lib/token-budget-manager";
 import { getProviderLayerInfo } from "@/lib/marline/providers/config";
 import { incrementUserConsumedTokens } from "@/lib/capi-reqs";
+import { consumeMarlineMessageCredits } from "@/lib/marline-credits";
+import {
+  DAILY_AI_CREDITS,
+  MARLINE_MIN_CREDITS_PER_MESSAGE,
+} from "@/lib/marline-credit-policy";
 
 export async function POST(req: Request) {
   try {
@@ -56,40 +61,39 @@ export async function POST(req: Request) {
       );
     }
 
-    // Deduct daily question credit from DB for authenticated user
+    // Deduct shared daily AI credits for this Marline message (minimum 3 credits).
+    let creditResult: Awaited<
+      ReturnType<typeof consumeMarlineMessageCredits>
+    > | null = null;
     try {
-      const { createAdminClient } = await import("@/lib/supabase/admin");
-      const supabaseAdmin = createAdminClient();
-      const { data: userRecord } = await (supabaseAdmin as any)
-        .from('chameleons')
-        .select('ai_credits')
-        .eq('auth_id', auth_id)
-        .single();
-
-      const currentCredits = (userRecord as { ai_credits?: number } | null)?.ai_credits ?? 20;
-      if (currentCredits <= 0) {
-        return NextResponse.json(
-          { error: "لقد استنفدت رصيد الأسئلة اليومي (0/20 سؤالاً). يرجى العودة غداً عند تجديد الرصيد!" },
-          { status: 429 }
-        );
-      }
-
-      const { data: updatedRecord, error: updateErr } = await (supabaseAdmin as any)
-        .from('chameleons')
-        .update({ ai_credits: Math.max(0, currentCredits - 1) })
-        .eq('auth_id', auth_id)
-        .gt('ai_credits', 0)
-        .select('ai_credits');
-
-      if (updateErr || !updatedRecord || updatedRecord.length === 0) {
-        return NextResponse.json(
-          { error: "لقد استنفدت رصيد الأسئلة اليومي (0/20 سؤالاً). يرجى العودة غداً عند تجديد الرصيد!" },
-          { status: 429 }
-        );
-      }
+      creditResult = await consumeMarlineMessageCredits(auth_id);
     } catch (dbErr) {
       console.warn("Could not update ai_credits in DB:", dbErr);
     }
+
+    if (creditResult?.reason === "insufficient") {
+      return NextResponse.json(
+        {
+          error: `لقد استنفدت رصيد الذكاء الاصطناعي اليومي. كل رسالة تستهلك ${MARLINE_MIN_CREDITS_PER_MESSAGE} نقاط على الأقل، ورصيدك الحالي ${creditResult.remaining} من ${DAILY_AI_CREDITS}. يتجدد الرصيد يومياً.`,
+          remainingCredits: creditResult.remaining,
+          requiredCredits: creditResult.cost,
+        },
+        {
+          status: 429,
+          headers: {
+            "X-AI-Credits-Remaining": String(creditResult.remaining),
+            "X-AI-Credits-Cost": String(creditResult.cost),
+          },
+        }
+      );
+    }
+
+    const creditHeaders: Record<string, string> = creditResult?.ok
+      ? {
+          "X-AI-Credits-Remaining": String(creditResult.remaining),
+          "X-AI-Credits-Cost": String(creditResult.cost),
+        }
+      : {};
 
     // Ground student identity from authenticated session + fallback to client session
     const studentUser: MarlineUserSession = {
@@ -214,6 +218,7 @@ export async function POST(req: Request) {
         "X-AI-Tier-Label": tierLabel,
         "X-AI-Provider": streamResponse.provider,
         "X-AI-Model": streamResponse.model,
+        ...creditHeaders,
       },
     });
 

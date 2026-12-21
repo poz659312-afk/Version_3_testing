@@ -9,6 +9,11 @@ import { marlineRouter } from "@/lib/marline/router";
 import { estimateTokens } from "@/lib/token-budget-manager";
 import { getProviderLayerInfo } from "@/lib/marline/providers/config";
 import { incrementUserConsumedTokens } from "@/lib/capi-reqs";
+import { consumeMarlineMessageCredits } from "@/lib/marline-credits";
+import {
+  DAILY_AI_CREDITS,
+  MARLINE_MIN_CREDITS_PER_MESSAGE,
+} from "@/lib/marline-credit-policy";
 import type { AIMessage } from "@/lib/marline/providers/types";
 import { parseNotebookContent } from "@/lib/ide-notebook";
 
@@ -242,6 +247,40 @@ export async function POST(req: Request) {
       );
     }
 
+    // Marline in the IDE shares the same daily AI credits pool as the main assistant.
+    let creditResult: Awaited<
+      ReturnType<typeof consumeMarlineMessageCredits>
+    > | null = null;
+    try {
+      creditResult = await consumeMarlineMessageCredits(authId);
+    } catch (dbErr) {
+      console.warn("Could not update ai_credits in DB:", dbErr);
+    }
+
+    if (creditResult?.reason === "insufficient") {
+      return NextResponse.json(
+        {
+          error: `You've run out of daily AI credits. Each Marline message costs at least ${MARLINE_MIN_CREDITS_PER_MESSAGE} credits, and you have ${creditResult.remaining} of ${DAILY_AI_CREDITS} left. Credits reset daily.`,
+          remainingCredits: creditResult.remaining,
+          requiredCredits: creditResult.cost,
+        },
+        {
+          status: 429,
+          headers: {
+            "X-AI-Credits-Remaining": String(creditResult.remaining),
+            "X-AI-Credits-Cost": String(creditResult.cost),
+          },
+        }
+      );
+    }
+
+    const creditHeaders: Record<string, string> = creditResult?.ok
+      ? {
+          "X-AI-Credits-Remaining": String(creditResult.remaining),
+          "X-AI-Credits-Cost": String(creditResult.cost),
+        }
+      : {};
+
     const workspace = buildWorkspaceContext(body?.context);
     const systemPrompt = `${MARLINE_IDE_SYSTEM_PROMPT}\n\n${workspace.text}`;
     const formattedMessages: AIMessage[] = [
@@ -316,6 +355,7 @@ export async function POST(req: Request) {
         "X-AI-Tier-Label": tierLabel,
         "X-AI-Provider": streamResponse.provider,
         "X-AI-Model": streamResponse.model,
+        ...creditHeaders,
       },
     });
   } catch (error: unknown) {

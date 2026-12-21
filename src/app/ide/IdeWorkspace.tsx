@@ -53,6 +53,7 @@ import {
 } from "@/lib/ide-files";
 import { normalizeIdeCloudFiles } from "@/lib/ide-cloud";
 import { getIdeErrorMessage } from "@/lib/ide-errors";
+import { splitInteractiveOutput } from "@/lib/ide-interactive";
 import { readIdeNavCollapsed, writeIdeNavCollapsed } from "@/lib/ide-nav-state";
 import {
   detectIdeFileType,
@@ -103,9 +104,49 @@ function clampConsoleHeight(height: number): number {
 }
 
 type SaveState = "idle" | "saving" | "saved" | "error";
-type ConsoleTab = "output" | "input";
 type MarkdownViewMode = "preview" | "edit";
 type FileDialogMode = "create" | "rename";
+
+type TerminalEntryKind = "command" | "stdout" | "stderr" | "meta" | "input" | "system";
+
+interface TerminalEntry {
+  id: number;
+  kind: TerminalEntryKind;
+  text: string;
+}
+
+interface TerminalSession {
+  entries: TerminalEntry[];
+  renderedStdout: string;
+  stdinLines: string[];
+  awaitingInput: boolean;
+}
+
+const EMPTY_TERMINAL_SESSION: TerminalSession = {
+  entries: [],
+  renderedStdout: "",
+  stdinLines: [],
+  awaitingInput: false,
+};
+
+function buildTerminalCommand(runtime: string | null, filename: string): string | undefined {
+  if (!runtime) return undefined;
+  const base = filename.replace(/\.[^.]+$/, "");
+  switch (runtime) {
+    case "python":
+      return `python ${filename}`;
+    case "javascript":
+      return `node ${filename}`;
+    case "java":
+      return `java ${base}`;
+    case "r":
+      return `Rscript ${filename}`;
+    case "cpp":
+      return `g++ ${filename} && ./a.out`;
+    default:
+      return filename;
+  }
+}
 
 interface RunResult {
   stdout: string | null;
@@ -258,37 +299,66 @@ function RunResultView({ result }: { result: RunResult }) {
   );
 }
 
-function ConsolePanel({
+function TerminalPanel({
   activeFile,
   activeType,
   runState,
-  consoleTab,
-  onTabChange,
-  onStdinChange,
+  session,
   isRunningOtherFile,
+  inputValue,
+  onInputChange,
+  onSubmitInput,
+  onClear,
   onClose,
   onStop,
 }: {
   activeFile: IdeFile;
   activeType: IdeFileTypeInfo;
   runState: RunState;
-  consoleTab: ConsoleTab;
-  onTabChange: (tab: ConsoleTab) => void;
-  onStdinChange: (value: string) => void;
+  session: TerminalSession | undefined;
   isRunningOtherFile: boolean;
+  inputValue: string;
+  onInputChange: (value: string) => void;
+  onSubmitInput: () => void;
+  onClear: () => void;
   onClose?: () => void;
   onStop?: () => void;
 }) {
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const isJupyter = activeType.kind === "jupyter";
+  const entries = session?.entries ?? EMPTY_TERMINAL_SESSION.entries;
+  const awaitingInput = Boolean(session?.awaitingInput);
+  const canTypeInput = isJupyter
+    ? runState.status !== "running"
+    : awaitingInput && runState.status === "running";
+  const inputPlaceholder = isJupyter
+    ? "Notebook standard input (saved with the file)…"
+    : awaitingInput
+      ? "Type input and press Enter…"
+      : runState.status === "running"
+        ? "Program is running…"
+        : "Waiting for your program to request input…";
+
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (element) element.scrollTop = element.scrollHeight;
+  }, [entries.length, runState.status, awaitingInput]);
+
+  useEffect(() => {
+    if (awaitingInput) inputRef.current?.focus();
+  }, [awaitingInput, activeFile.id]);
+
   return (
     <section className="flex h-full min-h-0 flex-col bg-transparent">
       <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-1.5 md:px-4">
         <div className="flex min-w-0 items-center gap-2">
           <Terminal className="h-3.5 w-3.5 shrink-0 text-primary" />
-          <span className="text-xs font-semibold">Console</span>
+          <span className="text-xs font-semibold">Terminal</span>
           {runState.status === "running" ? (
             <span className="hidden items-center gap-1 rounded-full border border-border/60 bg-muted/50 px-2 py-0.5 text-[10px] font-medium text-muted-foreground sm:inline-flex">
               <Loader2 className="h-3 w-3 animate-spin" />
-              Running {runState.label}
+              {awaitingInput ? "Waiting for input" : `Running ${runState.label}`}
             </span>
           ) : isRunningOtherFile ? (
             <span className="hidden items-center gap-1 rounded-full border border-border/60 bg-muted/50 px-2 py-0.5 text-[10px] font-medium text-muted-foreground sm:inline-flex">
@@ -312,40 +382,18 @@ function ConsolePanel({
               Stop
             </Button>
           ) : null}
-          <div className="flex items-center gap-0.5 rounded-full border border-border/50 bg-background/50 p-0.5">
-          <button
+          <Button
             type="button"
-            onClick={() => onTabChange("output")}
-            className={cn(
-              "rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors",
-              consoleTab === "output"
-                ? "bg-primary text-primary-foreground"
-                : "text-muted-foreground hover:text-foreground"
-            )}
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7 rounded-full text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+            onClick={onClear}
+            title="Clear terminal"
+            aria-label="Clear terminal"
+            disabled={entries.length === 0}
           >
-            Output
-          </button>
-          <button
-            type="button"
-            onClick={() => onTabChange("input")}
-            className={cn(
-              "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors",
-              consoleTab === "input"
-                ? "bg-primary text-primary-foreground"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            Input
-            {activeFile.stdin.trim() ? (
-              <span
-                className={cn(
-                  "h-1.5 w-1.5 rounded-full",
-                  consoleTab === "input" ? "bg-primary-foreground" : "bg-primary"
-                )}
-              />
-            ) : null}
-          </button>
-          </div>
+            <Trash2 className="h-3.5 w-3.5" />
+          </Button>
           {onClose ? (
             <Button
               type="button"
@@ -353,74 +401,51 @@ function ConsolePanel({
               size="icon"
               className="h-7 w-7 rounded-full text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
               onClick={onClose}
-              title="Close console"
-              aria-label="Close console"
+              title="Close terminal"
+              aria-label="Close terminal"
             >
               <X className="h-3.5 w-3.5" />
             </Button>
           ) : null}
         </div>
       </div>
-      <div className="ide-scrollbar min-h-0 flex-1 overflow-auto">
-        {consoleTab === "input" ? (
-          <textarea
-            value={activeFile.stdin}
-            onChange={(event) => onStdinChange(event.target.value)}
-            placeholder={`Standard input (stdin) for ${activeFile.name}…`}
-            spellCheck={false}
-            className="ide-scrollbar h-full min-h-[120px] w-full resize-none bg-transparent p-3 font-mono text-xs leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/70 md:p-4"
-          />
-        ) : runState.status === "idle" ? (
-          <div className="flex h-full min-h-[120px] flex-col items-center justify-center gap-2 p-5 text-center">
-            <div className="flex h-9 w-9 items-center justify-center rounded-2xl border border-border/60 bg-background/50 text-muted-foreground">
-              <Terminal className="h-4 w-4" />
-            </div>
-            <p className="text-xs font-medium text-foreground">No output yet</p>
-            <p className="max-w-xs text-[11px] leading-relaxed text-muted-foreground">
-              {activeType.kind === "jupyter"
-                ? "Cell outputs stay attached beneath each cell. This console keeps run stats and standard input."
-                : `Run your ${activeType.label} file to see stdout, errors, and execution stats here.`}{" "}
-              Press{" "}
-              <kbd className="rounded border border-border/60 bg-background/60 px-1 py-0.5 font-mono text-[10px]">
-                Ctrl/⌘ + Enter
-              </kbd>{" "}
-              to run.
-            </p>
-          </div>
-        ) : runState.status === "running" ? (
-          <div className="flex h-full min-h-[120px] flex-col items-center justify-center gap-3 p-4 text-xs text-muted-foreground">
-            <span className="inline-flex items-center gap-2">
-              <Loader2 className="h-4 w-4 animate-spin text-primary" />
-              Running {runState.label}…
-            </span>
-            {onStop ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-7 rounded-full border-destructive/30 px-3 text-[11px] text-destructive hover:bg-destructive/10 hover:text-destructive"
-                onClick={onStop}
-              >
-                <Square className="h-2.5 w-2.5 fill-current" />
-                Stop
-              </Button>
-            ) : null}
-          </div>
-        ) : runState.status === "stopped" ? (
-          <div className="flex h-full min-h-[120px] flex-col items-center justify-center gap-2 p-4 text-center">
-            <div className="flex h-9 w-9 items-center justify-center rounded-2xl border border-border/60 bg-background/50 text-muted-foreground">
-              <Square className="h-3.5 w-3.5 fill-current" />
-            </div>
-            <p className="text-xs font-medium text-foreground">Execution stopped</p>
-            {runState.message ? (
+      <div
+        ref={scrollRef}
+        className="ide-scrollbar min-h-0 flex-1 overflow-auto px-3 py-2.5 font-mono text-xs leading-relaxed md:px-4 md:py-3"
+      >
+        {isJupyter ? (
+          runState.status === "idle" ? (
+            <div className="flex h-full min-h-[110px] flex-col items-center justify-center gap-2 p-4 text-center font-sans">
+              <div className="flex h-9 w-9 items-center justify-center rounded-2xl border border-border/60 bg-background/50 text-muted-foreground">
+                <Terminal className="h-4 w-4" />
+              </div>
+              <p className="text-xs font-medium text-foreground">Notebook terminal</p>
               <p className="max-w-xs text-[11px] leading-relaxed text-muted-foreground">
-                {runState.message}
+                Cell outputs stay attached beneath each cell. Run stats appear here, and
+                lines typed below are saved as standard input for the notebook.
               </p>
-            ) : null}
-          </div>
-        ) : runState.status === "error" ? (
-          <div className="p-3 md:p-4">
-            <div className="flex items-start gap-2 rounded-2xl border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
+            </div>
+          ) : runState.status === "running" ? (
+            <div className="flex h-full min-h-[110px] flex-col items-center justify-center gap-3 p-4 font-sans text-xs text-muted-foreground">
+              <span className="inline-flex items-center gap-2">
+                <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                Running {runState.label}…
+              </span>
+            </div>
+          ) : runState.status === "stopped" ? (
+            <div className="flex h-full min-h-[110px] flex-col items-center justify-center gap-2 p-4 text-center font-sans">
+              <div className="flex h-9 w-9 items-center justify-center rounded-2xl border border-border/60 bg-background/50 text-muted-foreground">
+                <Square className="h-3.5 w-3.5 fill-current" />
+              </div>
+              <p className="text-xs font-medium text-foreground">Execution stopped</p>
+              {runState.message ? (
+                <p className="max-w-xs text-[11px] leading-relaxed text-muted-foreground">
+                  {runState.message}
+                </p>
+              ) : null}
+            </div>
+          ) : runState.status === "error" ? (
+            <div className="flex items-start gap-2 rounded-2xl border border-destructive/30 bg-destructive/10 p-3 font-sans text-xs text-destructive">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <div>
                 <p className="font-semibold">Execution failed</p>
@@ -429,10 +454,112 @@ function ConsolePanel({
                 </p>
               </div>
             </div>
+          ) : (
+            <RunResultView result={runState.result} />
+          )
+        ) : entries.length === 0 ? (
+          <div className="flex h-full min-h-[110px] flex-col items-center justify-center gap-2 p-5 text-center font-sans">
+            <div className="flex h-9 w-9 items-center justify-center rounded-2xl border border-border/60 bg-background/50 text-muted-foreground">
+              <Terminal className="h-4 w-4" />
+            </div>
+            <p className="text-xs font-medium text-foreground">Terminal ready</p>
+            <p className="max-w-xs text-[11px] leading-relaxed text-muted-foreground">
+              Run your {activeType.label} file — input and output share one terminal.
+              When the program reads input, its prompt appears here followed by a{" "}
+              <span className="font-mono text-foreground/80">&gt;</span> line.{" "}
+              Press{" "}
+              <kbd className="rounded border border-border/60 bg-background/60 px-1 py-0.5 font-mono text-[10px]">
+                Ctrl/⌘ + Enter
+              </kbd>{" "}
+              to run.
+            </p>
           </div>
         ) : (
-          <RunResultView result={runState.result} />
+          <div className="space-y-1">
+            {entries.map((entry) => {
+              if (entry.kind === "command") {
+                return (
+                  <div key={entry.id} className="flex gap-2 text-foreground">
+                    <span className="select-none text-primary">$</span>
+                    <span className="whitespace-pre-wrap break-words">{entry.text}</span>
+                  </div>
+                );
+              }
+              if (entry.kind === "input") {
+                return (
+                  <div key={entry.id} className="flex gap-2 text-foreground">
+                    <span className="select-none text-primary">&gt;</span>
+                    <span className="whitespace-pre-wrap break-words">{entry.text}</span>
+                  </div>
+                );
+              }
+              if (entry.kind === "meta") {
+                return (
+                  <div key={entry.id} className="pt-1 text-[10px] text-muted-foreground/80">
+                    {entry.text}
+                  </div>
+                );
+              }
+              if (entry.kind === "system") {
+                return (
+                  <div key={entry.id} className="italic text-muted-foreground">
+                    {entry.text}
+                  </div>
+                );
+              }
+              if (entry.kind === "stderr") {
+                return (
+                  <pre
+                    key={entry.id}
+                    className="whitespace-pre-wrap break-words text-destructive"
+                  >
+                    {entry.text}
+                  </pre>
+                );
+              }
+              return (
+                <pre
+                  key={entry.id}
+                  className="whitespace-pre-wrap break-words text-foreground"
+                >
+                  {entry.text}
+                </pre>
+              );
+            })}
+          </div>
         )}
+      </div>
+      <div className="flex items-center gap-2 border-t border-border/50 bg-background/40 px-3 py-2 font-mono text-xs md:px-4">
+        <span
+          className={cn(
+            "select-none font-semibold",
+            canTypeInput ? "text-primary" : "text-muted-foreground/50"
+          )}
+        >
+          &gt;
+        </span>
+        <input
+          ref={inputRef}
+          value={inputValue}
+          onChange={(event) => onInputChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              onSubmitInput();
+            }
+          }}
+          disabled={!canTypeInput}
+          placeholder={inputPlaceholder}
+          spellCheck={false}
+          autoComplete="off"
+          autoCapitalize="off"
+          className="min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-muted-foreground/60 disabled:cursor-not-allowed"
+        />
+        {awaitingInput ? (
+          <span className="hidden shrink-0 font-sans text-[10px] text-muted-foreground sm:inline">
+            Enter ↵
+          </span>
+        ) : null}
       </div>
     </section>
   );
@@ -449,7 +576,19 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
   const [shareOpen, setShareOpen] = useState(false);
   const [shareBusy, setShareBusy] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
-  const [consoleTab, setConsoleTab] = useState<ConsoleTab>("output");
+  const [terminalSessions, setTerminalSessions] = useState<
+    Record<string, TerminalSession>
+  >({});
+  const [terminalInput, setTerminalInput] = useState("");
+  const terminalSessionsRef = useRef<Record<string, TerminalSession>>({});
+  terminalSessionsRef.current = terminalSessions;
+  const terminalEntryIdRef = useRef(0);
+  const activeTerminalContextRef = useRef<{
+    fileId: string;
+    type: IdeFileTypeInfo;
+    renderedStdout: string;
+    stdinLines: string[];
+  } | null>(null);
   const [markdownViewMode, setMarkdownViewMode] =
     useState<MarkdownViewMode>("preview");
   const [runStates, setRunStates] = useState<Record<string, RunState>>({});
@@ -725,6 +864,339 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
     [activeFileId]
   );
 
+  const updateTerminalSession = useCallback(
+    (fileId: string, updater: (session: TerminalSession) => TerminalSession) => {
+      setTerminalSessions((previous) => {
+        const current = previous[fileId] ?? EMPTY_TERMINAL_SESSION;
+        return { ...previous, [fileId]: updater(current) };
+      });
+    },
+    []
+  );
+
+  const pushTerminalEntries = useCallback(
+    (
+      fileId: string,
+      incoming: Array<{ kind: TerminalEntryKind; text: string }>
+    ) => {
+      const prepared = incoming
+        .filter((entry) => entry.text.length > 0)
+        .map((entry) => ({
+          id: ++terminalEntryIdRef.current,
+          kind: entry.kind,
+          text: entry.text,
+        }));
+      if (prepared.length === 0) return;
+      updateTerminalSession(fileId, (session) => ({
+        ...session,
+        entries: [...session.entries, ...prepared],
+      }));
+    },
+    [updateTerminalSession]
+  );
+
+  const runTerminalAttempt = useCallback(
+    async ({
+      file,
+      type,
+      stdinLines,
+      fresh,
+      previousRaw,
+      command,
+    }: {
+      file: IdeFile;
+      type: IdeFileTypeInfo;
+      stdinLines: string[];
+      fresh: boolean;
+      previousRaw: string;
+      command?: string;
+    }) => {
+      if (!type.runtime) return;
+      const targetFileId = file.id;
+      const label = type.label;
+      const attemptStartedAt = performance.now();
+      const ranAt = new Date().toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      });
+
+      const controller = new AbortController();
+      stopRequestedRef.current = false;
+      activeRunCancelRef.current = () => controller.abort();
+      setRunningFileId(targetFileId);
+      setRunningCellIndex(null);
+      setIsConsoleOpen(true);
+
+      if (fresh) {
+        const commandId = ++terminalEntryIdRef.current;
+        updateTerminalSession(targetFileId, (session) => ({
+          ...session,
+          entries: command
+            ? [{ id: commandId, kind: "command", text: command }]
+            : [],
+          renderedStdout: "",
+          stdinLines: [],
+          awaitingInput: false,
+        }));
+        setTerminalInput("");
+      } else {
+        updateTerminalSession(targetFileId, (session) => ({
+          ...session,
+          awaitingInput: false,
+          stdinLines,
+        }));
+      }
+      setRunStates((previous) => ({
+        ...previous,
+        [targetFileId]: { status: "running", label },
+      }));
+
+      let awaitingInput = false;
+      try {
+        const response = await fetch("/api/ide/run", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            language: type.runtime,
+            code: file.content,
+            stdin: stdinLines.length > 0 ? `${stdinLines.join("\n")}\n` : "",
+            interactive: true,
+          }),
+          signal: controller.signal,
+        });
+        const data = (await response.json().catch(() => null)) as RunResponse | null;
+        const roundTripMs = Math.round(performance.now() - attemptStartedAt);
+
+        if (response.status === 401) {
+          const message = "Your session expired. Please sign in again to run code.";
+          pushTerminalEntries(targetFileId, [{ kind: "stderr", text: message }]);
+          setRunStates((previous) => ({
+            ...previous,
+            [targetFileId]: { status: "error", message },
+          }));
+          toast.error("Your session expired. Please sign in again.");
+          router.push("/auth/signin?next=%2Fide");
+          return;
+        }
+
+        if (!response.ok || !data) {
+          const message =
+            data?.error || "The code runner could not complete this request.";
+          pushTerminalEntries(targetFileId, [{ kind: "stderr", text: message }]);
+          setRunStates((previous) => ({
+            ...previous,
+            [targetFileId]: { status: "error", message },
+          }));
+          toast.error(message);
+          return;
+        }
+
+        const parsedOutput = splitInteractiveOutput(data.stdout);
+        awaitingInput = parsedOutput.awaitingInput;
+        let deltaStdout = parsedOutput.stdout;
+        if (previousRaw && parsedOutput.stdout.startsWith(previousRaw)) {
+          deltaStdout = parsedOutput.stdout.slice(previousRaw.length);
+        }
+
+        const nextEntries: Array<{ kind: TerminalEntryKind; text: string }> = [];
+        if (deltaStdout) nextEntries.push({ kind: "stdout", text: deltaStdout });
+
+        if (awaitingInput) {
+          activeTerminalContextRef.current = {
+            fileId: targetFileId,
+            type,
+            renderedStdout: parsedOutput.stdout,
+            stdinLines,
+          };
+          activeRunCancelRef.current = () => {
+            stopRequestedRef.current = true;
+            const stopEntry = {
+              id: ++terminalEntryIdRef.current,
+              kind: "system" as const,
+              text: "Execution stopped.",
+            };
+            updateTerminalSession(targetFileId, (session) => ({
+              ...session,
+              entries: [...session.entries, stopEntry],
+              awaitingInput: false,
+            }));
+            setRunStates((previous) => ({
+              ...previous,
+              [targetFileId]: { status: "stopped", message: "Execution stopped." },
+            }));
+            setRunningFileId((current) =>
+              current === targetFileId ? null : current
+            );
+            activeRunCancelRef.current = null;
+            activeTerminalContextRef.current = null;
+          };
+          const prepared = nextEntries.map((entry) => ({
+            ...entry,
+            id: ++terminalEntryIdRef.current,
+          }));
+          updateTerminalSession(targetFileId, (session) => ({
+            ...session,
+            entries: [...session.entries, ...prepared],
+            renderedStdout: parsedOutput.stdout,
+            stdinLines,
+            awaitingInput: true,
+          }));
+          return;
+        }
+
+        const statusId = data.status?.id;
+        const hasFailure = Boolean(
+          data.compileOutput ||
+            data.stderr ||
+            (statusId !== undefined && statusId !== 3)
+        );
+        const statusLabel =
+          data.status?.description ?? (hasFailure ? "Failed" : "Completed");
+        if (data.compileOutput) {
+          nextEntries.push({ kind: "stderr", text: data.compileOutput });
+        }
+        if (data.stderr) {
+          nextEntries.push({ kind: "stderr", text: data.stderr });
+        }
+        if (data.message) {
+          nextEntries.push({ kind: "stderr", text: data.message });
+        }
+        if (!deltaStdout && nextEntries.length === 0) {
+          nextEntries.push({
+            kind: "system",
+            text: "Program finished with no output.",
+          });
+        }
+        const metaParts = [statusLabel];
+        if (data.time) metaParts.push(`${data.time}s`);
+        const memoryLabel = formatMemory(data.memory ?? null);
+        if (memoryLabel !== "—") metaParts.push(memoryLabel);
+        metaParts.push(`${roundTripMs} ms round-trip`);
+        metaParts.push(ranAt);
+        nextEntries.push({
+          kind: "meta",
+          text: `— ${metaParts.join(" · ")}`,
+        });
+
+        const prepared = nextEntries.map((entry) => ({
+          ...entry,
+          id: ++terminalEntryIdRef.current,
+        }));
+        updateTerminalSession(targetFileId, (session) => ({
+          ...session,
+          entries: [...session.entries, ...prepared],
+          renderedStdout: parsedOutput.stdout,
+          stdinLines,
+          awaitingInput: false,
+        }));
+        activeTerminalContextRef.current = null;
+        setRunStates((previous) => ({
+          ...previous,
+          [targetFileId]: {
+            status: "result",
+            result: {
+              stdout: parsedOutput.stdout || null,
+              stderr: data.stderr ?? null,
+              compileOutput: data.compileOutput ?? null,
+              message: data.message ?? null,
+              status: data.status ?? null,
+              time: data.time ?? null,
+              memory: data.memory ?? null,
+              token: data.token ?? null,
+              roundTripMs,
+              ranAt,
+              label,
+            },
+          },
+        }));
+      } catch (error) {
+        if (stopRequestedRef.current || controller.signal.aborted) {
+          pushTerminalEntries(targetFileId, [
+            { kind: "system", text: "Execution stopped." },
+          ]);
+          setRunStates((previous) => ({
+            ...previous,
+            [targetFileId]: {
+              status: "stopped",
+              message: "Execution stopped.",
+            },
+          }));
+          toast.message("Execution stopped.");
+          return;
+        }
+        console.error("IDE run failed:", error);
+        const message =
+          "Network error while running your code. Check your connection and try again.";
+        pushTerminalEntries(targetFileId, [{ kind: "stderr", text: message }]);
+        setRunStates((previous) => ({
+          ...previous,
+          [targetFileId]: { status: "error", message },
+        }));
+        toast.error(message);
+      } finally {
+        if (!awaitingInput) {
+          activeRunCancelRef.current = null;
+          stopRequestedRef.current = false;
+          setRunningFileId((current) =>
+            current === targetFileId ? null : current
+          );
+          setRunningCellIndex(null);
+          activeTerminalContextRef.current = null;
+        }
+      }
+    },
+    [pushTerminalEntries, router, updateTerminalSession]
+  );
+
+  const submitTerminalInput = useCallback(() => {
+    if (!activeFile || !activeType) return;
+    if (activeType.kind === "jupyter") {
+      const line = terminalInput;
+      const prefix =
+        activeFile.stdin.length > 0 && !activeFile.stdin.endsWith("\n")
+          ? `${activeFile.stdin}\n`
+          : activeFile.stdin;
+      updateActiveStdin(`${prefix}${line}\n`);
+      setTerminalInput("");
+      return;
+    }
+    const context = activeTerminalContextRef.current;
+    if (!context || context.fileId !== activeFile.id) return;
+    const session = terminalSessionsRef.current[activeFile.id];
+    if (!session?.awaitingInput) return;
+    const line = terminalInput.replace(/\r?\n/g, "");
+    const inputEntry = {
+      id: ++terminalEntryIdRef.current,
+      kind: "input" as const,
+      text: line,
+    };
+    const nextStdinLines = [...context.stdinLines, line];
+    updateTerminalSession(activeFile.id, (current) => ({
+      ...current,
+      entries: [...current.entries, inputEntry],
+      stdinLines: nextStdinLines,
+      awaitingInput: false,
+    }));
+    setTerminalInput("");
+    const latestFile =
+      filesRef.current.find((file) => file.id === activeFile.id) ?? activeFile;
+    void runTerminalAttempt({
+      file: latestFile,
+      type: activeType,
+      stdinLines: nextStdinLines,
+      fresh: false,
+      previousRaw: context.renderedStdout,
+    });
+  }, [
+    activeFile,
+    activeType,
+    runTerminalAttempt,
+    terminalInput,
+    updateActiveStdin,
+    updateTerminalSession,
+  ]);
+
   const runActiveFile = useCallback(
     async (upToCellIndex?: number) => {
       if (!activeFile || !activeType || runningFileId) return;
@@ -797,7 +1269,7 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
         };
         setRunningFileId(targetFileId);
         setRunningCellIndex(upToCellIndex ?? cellIndexes[0] ?? null);
-        setConsoleTab("output");
+        setIsConsoleOpen(true);
         setRunStates((previous) => ({
           ...previous,
           [targetFileId]: { status: "running", label },
@@ -965,120 +1437,20 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
         return;
       }
 
-      const targetFileId = activeFile.id;
-      const requestStartedAt = performance.now();
-      const ranAt = new Date().toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-      });
-      const code = activeFile.content;
-      if (!code.trim()) {
+      if (!activeFile.content.trim()) {
         toast.error("Write some code before running.");
         return;
       }
-      const requestBody = {
-        language: activeType.runtime,
-        code,
-        stdin: activeFile.stdin,
-      };
-      const label = activeType.label;
-
-      const controller = new AbortController();
-      stopRequestedRef.current = false;
-      activeRunCancelRef.current = () => {
-        controller.abort();
-      };
-      setRunningFileId(targetFileId);
-      setRunningCellIndex(null);
-      setConsoleTab("output");
-      setIsConsoleOpen(true);
-      setRunStates((previous) => ({
-        ...previous,
-        [targetFileId]: { status: "running", label },
-      }));
-
-      try {
-        const response = await fetch("/api/ide/run", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(requestBody),
-          signal: controller.signal,
-        });
-        const data = (await response.json().catch(() => null)) as RunResponse | null;
-        const roundTripMs = Math.round(performance.now() - requestStartedAt);
-
-        if (response.status === 401) {
-          setRunStates((previous) => ({
-            ...previous,
-            [targetFileId]: {
-              status: "error",
-              message: "Your session expired. Please sign in again to run code.",
-            },
-          }));
-          toast.error("Your session expired. Please sign in again.");
-          router.push("/auth/signin?next=%2Fide");
-          return;
-        }
-
-        if (!response.ok || !data) {
-          const message =
-            data?.error || "The code runner could not complete this request.";
-          setRunStates((previous) => ({
-            ...previous,
-            [targetFileId]: { status: "error", message },
-          }));
-          toast.error(message);
-          return;
-        }
-
-        setRunStates((previous) => ({
-          ...previous,
-          [targetFileId]: {
-            status: "result",
-            result: {
-              stdout: data.stdout ?? null,
-              stderr: data.stderr ?? null,
-              compileOutput: data.compileOutput ?? null,
-              message: data.message ?? null,
-              status: data.status ?? null,
-              time: data.time ?? null,
-              memory: data.memory ?? null,
-              token: data.token ?? null,
-              roundTripMs,
-              ranAt,
-              label,
-            },
-          },
-        }));
-      } catch (error) {
-        if (stopRequestedRef.current || controller.signal.aborted) {
-          setRunStates((previous) => ({
-            ...previous,
-            [targetFileId]: {
-              status: "stopped",
-              message: "Execution stopped.",
-            },
-          }));
-          toast.message("Execution stopped.");
-          return;
-        }
-        console.error("IDE run failed:", error);
-        const message =
-          "Network error while running your code. Check your connection and try again.";
-        setRunStates((previous) => ({
-          ...previous,
-          [targetFileId]: { status: "error", message },
-        }));
-        toast.error(message);
-      } finally {
-        activeRunCancelRef.current = null;
-        stopRequestedRef.current = false;
-        setRunningFileId((current) => (current === targetFileId ? null : current));
-        setRunningCellIndex(null);
-      }
+      await runTerminalAttempt({
+        file: activeFile,
+        type: activeType,
+        stdinLines: [],
+        fresh: true,
+        previousRaw: "",
+        command: buildTerminalCommand(activeType.runtime, activeFile.name),
+      });
     },
-    [activeFile, activeType, router, runningFileId]
+    [activeFile, activeType, runningFileId, runTerminalAttempt]
   );
 
   const saveNow = useCallback(async (): Promise<boolean> => {
@@ -1437,7 +1809,7 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
       setFiles(nextFiles);
       setActiveFileId(importedFiles[0].id);
       setCursor({ line: 1, column: 1 });
-      setConsoleTab("output");
+      setIsConsoleOpen(true);
       toast.success(
         importedFiles.length === 1
           ? `${importedFiles[0].name} imported`
@@ -1576,7 +1948,7 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
       setFiles((previous) => [...previous, file]);
       setActiveFileId(file.id);
       setCursor({ line: 1, column: 1 });
-      setConsoleTab("output");
+      setIsConsoleOpen(true);
       toast.success(`${file.name} created`);
     } else if (dialogMode === "rename" && renameFileId) {
       const currentFile = files.find((file) => file.id === renameFileId);
@@ -2409,13 +2781,20 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
                         <span className="h-1 w-10 rounded-full bg-border" />
                       </div>
                       <div className="min-h-0 flex-1">
-                        <ConsolePanel
+                        <TerminalPanel
                           activeFile={activeFile}
                           activeType={activeType}
                           runState={activeRunState}
-                          consoleTab={consoleTab}
-                          onTabChange={setConsoleTab}
-                          onStdinChange={updateActiveStdin}
+                          session={terminalSessions[activeFile.id]}
+                          inputValue={terminalInput}
+                          onInputChange={setTerminalInput}
+                          onSubmitInput={submitTerminalInput}
+                          onClear={() =>
+                            updateTerminalSession(activeFile.id, (session) => ({
+                              ...session,
+                              entries: [],
+                            }))
+                          }
                           isRunningOtherFile={isRunning && runningFileId !== activeFile.id}
                           onClose={() => setIsConsoleOpen(false)}
                           onStop={stopActiveRun}
@@ -2522,10 +2901,10 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
                       aria-expanded={isConsoleOpen}
                       title={
                         activeType?.kind === "markdown"
-                          ? "Console is unavailable for Markdown files"
+                          ? "Terminal is unavailable for Markdown files"
                           : isConsoleOpen
-                            ? "Collapse console"
-                            : "Expand console"
+                            ? "Collapse terminal"
+                            : "Expand terminal"
                       }
                       className={cn(
                         "inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-background/60 px-2.5 py-1 text-[11px] font-medium transition-colors hover:border-primary/40 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50",
@@ -2538,7 +2917,7 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
                       ) : (
                         <Terminal className="h-3 w-3 text-primary" />
                       )}
-                      Console
+                      Terminal
                       <ChevronDown
                         className={cn(
                           "h-3 w-3 transition-transform",
