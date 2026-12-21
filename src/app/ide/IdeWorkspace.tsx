@@ -65,7 +65,7 @@ import {
 import CodeEditor from "./CodeEditor";
 import IdeFileIcon from "./IdeFileIcon";
 import { IdeSettingsMenu, IdeTabSizeStatus } from "./IdeSettingsMenu";
-import NotebookEditor from "./NotebookEditor";
+import NotebookEditor, { NotebookRichMarkdown } from "./NotebookEditor";
 import MarlinePanel from "./MarlinePanel";
 import {
   applyMarlineEdits,
@@ -94,6 +94,7 @@ function clampMarlineWidth(width: number): number {
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 type ConsoleTab = "output" | "input";
+type MarkdownViewMode = "preview" | "edit";
 type FileDialogMode = "create" | "rename";
 
 interface RunResult {
@@ -439,6 +440,8 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
   const [shareBusy, setShareBusy] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
   const [consoleTab, setConsoleTab] = useState<ConsoleTab>("output");
+  const [markdownViewMode, setMarkdownViewMode] =
+    useState<MarkdownViewMode>("preview");
   const [runStates, setRunStates] = useState<Record<string, RunState>>({});
   const [runningFileId, setRunningFileId] = useState<string | null>(null);
   const [runningCellIndex, setRunningCellIndex] = useState<number | null>(null);
@@ -569,6 +572,9 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
     () => (activeFile ? detectIdeFileType(activeFile.name) : null),
     [activeFile]
   );
+  useEffect(() => {
+    setMarkdownViewMode("preview");
+  }, [activeFileId]);
   const isDirty = useMemo(() => {
     if (!hydrated) return false;
     const savedById = new Map(savedFiles.map((file) => [file.id, file]));
@@ -2083,6 +2089,38 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
                   </div>
 
                   <div className="flex shrink-0 items-center gap-1">
+                    {activeType?.kind === "markdown" ? (
+                      <div
+                        className="flex items-center rounded-full border border-border/60 bg-muted/40 p-0.5"
+                        role="group"
+                        aria-label="Markdown view mode"
+                      >
+                        <Button
+                          type="button"
+                          variant={
+                            markdownViewMode === "preview" ? "default" : "ghost"
+                          }
+                          size="sm"
+                          className="h-8 rounded-full px-3 text-xs"
+                          onClick={() => setMarkdownViewMode("preview")}
+                          aria-pressed={markdownViewMode === "preview"}
+                        >
+                          Preview
+                        </Button>
+                        <Button
+                          type="button"
+                          variant={
+                            markdownViewMode === "edit" ? "default" : "ghost"
+                          }
+                          size="sm"
+                          className="h-8 rounded-full px-3 text-xs"
+                          onClick={() => setMarkdownViewMode("edit")}
+                          aria-pressed={markdownViewMode === "edit"}
+                        >
+                          Edit
+                        </Button>
+                      </div>
+                    ) : null}
                     <Button
                       type="button"
                       variant={isMarlineOpen ? "default" : "outline"}
@@ -2245,7 +2283,7 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
                 {activeFile && activeType ? (
                   <div className="relative flex min-h-0 flex-1 flex-col">
                     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background/30">
-                      {!activeType.runnable ? (
+                      {!activeType.runnable && activeType.kind !== "markdown" ? (
                         <div className="flex items-center gap-1.5 border-b border-border/50 bg-muted/30 px-3 py-1.5 text-[11px] text-muted-foreground">
                           <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                           Preview only — execution is not supported for {activeType.label} files.
@@ -2263,6 +2301,36 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
                           onRestartKernel={() => void restartNotebookKernel()}
                           onStop={stopActiveRun}
                         />
+                      ) : activeType.kind === "markdown" &&
+                        markdownViewMode === "preview" ? (
+                        <div
+                          className="ide-scrollbar min-h-0 flex-1 overflow-auto overscroll-contain"
+                          onDoubleClick={() => setMarkdownViewMode("edit")}
+                          title="Double-click to edit Markdown"
+                        >
+                          {activeFile.content.trim() ? (
+                            <div className="mx-auto w-full max-w-4xl px-3 py-5 md:px-6 md:py-7">
+                              <NotebookRichMarkdown text={activeFile.content} />
+                            </div>
+                          ) : (
+                            <div className="flex h-full min-h-[240px] flex-col items-center justify-center gap-3 p-6 text-center">
+                              <p className="text-sm font-medium text-foreground">
+                                This Markdown file is empty.
+                              </p>
+                              <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
+                                Switch to Edit to write Markdown and LaTeX, then
+                                return to Preview to see it rendered.
+                              </p>
+                              <Button
+                                type="button"
+                                size="sm"
+                                onClick={() => setMarkdownViewMode("edit")}
+                              >
+                                Edit Markdown
+                              </Button>
+                            </div>
+                          )}
+                        </div>
                       ) : (
                         <div className="ide-code-surface min-h-0 flex-1">
                           <CodeEditor
@@ -2280,7 +2348,7 @@ export default function IdeWorkspace({ userName }: IdeWorkspaceProps) {
                       )}
                     </div>
 
-                    {isConsoleOpen ? (
+                    {activeType.kind === "markdown" ? null : isConsoleOpen ? (
                       <div className="pointer-events-none absolute inset-x-2 bottom-2 z-30 flex justify-end md:inset-x-3 md:bottom-3">
                         <div className="pointer-events-auto flex h-[clamp(190px,32vh,320px)] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-border/70 bg-card/95 shadow-2xl shadow-black/15 backdrop-blur-xl">
                           <ConsolePanel

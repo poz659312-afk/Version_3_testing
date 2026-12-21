@@ -28,6 +28,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { detectIdeFileType } from "@/lib/ide-languages";
 import { parseNotebookContent } from "@/lib/ide-notebook";
+import { normalizeIdeMarkdownMath } from "@/lib/ide-markdown";
 import CodeEditor from "@/app/ide/CodeEditor";
 import IdeFileIcon from "@/app/ide/IdeFileIcon";
 import { IdeSettingsProvider } from "@/app/ide/ide-settings";
@@ -368,7 +369,7 @@ export default function SharedIdeView({
                                 ]}
                                 components={MARKDOWN_LINK_COMPONENT}
                               >
-                                {cell.source}
+                                {normalizeIdeMarkdownMath(cell.source)}
                               </ReactMarkdown>
                             </div>
                           ) : (
@@ -460,6 +461,18 @@ export default function SharedIdeView({
                 </pre>
               </div>
             )
+          ) : fileType.kind === "markdown" ? (
+            <div className="ide-scrollbar max-h-[min(72vh,760px)] min-h-[360px] overflow-auto overscroll-contain bg-background/30">
+              {file.content.trim() ? (
+                <div className="mx-auto w-full max-w-4xl px-3 py-5 md:px-6 md:py-7">
+                  <NotebookRichMarkdown text={file.content} />
+                </div>
+              ) : (
+                <div className="flex min-h-[360px] items-center justify-center p-6 text-center text-sm text-muted-foreground">
+                  This Markdown file is empty.
+                </div>
+              )}
+            </div>
           ) : (
             <div className="h-[min(72vh,760px)] min-h-[360px] bg-background/30">
               <div className="ide-code-surface h-full">

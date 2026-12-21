@@ -40,6 +40,7 @@ import {
   updateNotebookCellSource,
   type NotebookDocument,
 } from "@/lib/ide-notebook";
+import { normalizeIdeMarkdownMath } from "@/lib/ide-markdown";
 import CodeEditor from "./CodeEditor";
 import type { NotebookKernelState } from "./notebook-kernel-client";
 
@@ -459,7 +460,7 @@ export function NotebookRichMarkdown({ text }: { text: string }) {
         rehypePlugins={[[rehypeKatex, { strict: false }], rehypeHighlight]}
         components={MARKDOWN_LINK_COMPONENT}
       >
-        {text}
+        {normalizeIdeMarkdownMath(text)}
       </ReactMarkdown>
     </div>
   );
@@ -1149,7 +1150,7 @@ export default function NotebookEditor({
                           ]}
                           components={MARKDOWN_LINK_COMPONENT}
                         >
-                          {cell.source}
+                          {normalizeIdeMarkdownMath(cell.source)}
                         </ReactMarkdown>
                       </div>
                     ) : (

@@ -251,6 +251,8 @@ export default function CodeEditor({
       style={
         {
           "--ide-code-font-size": `${settings.fontSize}px`,
+          height,
+          minHeight,
         } as CSSProperties
       }
       theme="none"
