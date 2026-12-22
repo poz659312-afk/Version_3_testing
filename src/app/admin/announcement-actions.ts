@@ -130,13 +130,26 @@ export async function previewAnnouncementRecipients(target: AnnouncementTarget) 
   if (!limit.success) throw new Error('Too many previews. Please wait a moment.')
 
   // Reuse the same validation as sending (with harmless placeholder content).
-  const validated = validateAnnouncementInput({
-    title: 'Preview announcement',
-    message: 'Preview',
-    type: 'info',
-    clientRequestId: 'preview',
-    target,
-  })
+  // Return validation failures as a value, not a throw: a thrown server-action
+  // error is logged as a runtime error and its message is redacted in
+  // production, so the panel could only show a generic failure.
+  let validated: AnnouncementInput
+  try {
+    validated = validateAnnouncementInput({
+      title: 'Preview announcement',
+      message: 'Preview',
+      type: 'info',
+      clientRequestId: 'preview',
+      target,
+    })
+  } catch (error) {
+    return {
+      count: 0,
+      description: '',
+      sample: [],
+      error: error instanceof Error ? error.message : 'Invalid announcement target.',
+    }
+  }
   const recipients = await fetchRecipients(validated.target)
   return {
     count: recipients.length,
@@ -146,12 +159,21 @@ export async function previewAnnouncementRecipients(target: AnnouncementTarget) 
       current_level: recipient.current_level,
       specialization: recipient.specialization,
     })),
+    error: null,
   }
 }
 
 export async function createAnnouncement(rawInput: AnnouncementInput) {
   const admin = await checkSuperAdmin()
-  const input = validateAnnouncementInput(rawInput)
+  let input: AnnouncementInput
+  try {
+    input = validateAnnouncementInput(rawInput)
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Invalid announcement.',
+    }
+  }
 
   const dedupeKey = `${admin.auth_id}:${input.clientRequestId}`
   const previous = recentSends.get(dedupeKey)
