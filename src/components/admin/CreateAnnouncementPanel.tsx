@@ -95,6 +95,11 @@ export default function CreateAnnouncementPanel() {
     setPreviewing(true)
     try {
       const result = await previewAnnouncementRecipients(target)
+      if (result.error) {
+        setPreview(null)
+        setPreviewError(result.error)
+        return
+      }
       setPreview(result)
       setPreviewError(null)
     } catch (error) {
