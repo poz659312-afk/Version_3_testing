@@ -4,8 +4,14 @@
 "use client"
 
 import { NotificationProvider } from "@/hooks/use-notifications"
+import { NotificationPopup } from "@/components/notification-popup"
 import { ReactNode } from "react"
 
 export default function LazyNotificationProvider({ children }: { children: ReactNode }) {
-  return <NotificationProvider>{children}</NotificationProvider>
+  return (
+    <NotificationProvider>
+      {children}
+      <NotificationPopup />
+    </NotificationProvider>
+  )
 }

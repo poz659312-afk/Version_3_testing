@@ -61,6 +61,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         .from('Notifications')
         .update({ seen: 'true' })
         .eq('id', notificationId)
+        .eq('auth_id', user?.auth_id)
 
       if (error) {
         console.error('Error marking notification as read:', error)
@@ -77,7 +78,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       console.error('Error marking notification as read:', error)
     }
-  }, [supabase])
+  }, [supabase, user?.auth_id])
 
   const markAllAsRead = useCallback(async () => {
     if (!user?.auth_id) return
@@ -173,9 +174,48 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (user?.auth_id) {
-      fetchNotifications()
+      fetchNotifications(true)
     }
   }, [user?.auth_id, fetchNotifications])
+
+  // Keep the bell and popup current while the user stays on the site.
+  // Realtime is best-effort (it depends on the table being in the realtime
+  // publication); the 30s poll is the reliable fallback and matches the
+  // existing fetch de-duplication window.
+  useEffect(() => {
+    if (!user?.auth_id) return
+
+    const poll = window.setInterval(() => {
+      if (document.visibilityState === 'visible') fetchNotifications()
+    }, 30_000)
+
+    const channel = supabase
+      .channel(`notifications-${user.auth_id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'Notifications',
+          filter: `auth_id=eq.${user.auth_id}`,
+        },
+        (payload: { new: Notification }) => {
+          if (payload.new) {
+            setNotifications(prev =>
+              prev.some(notif => notif.id === payload.new.id)
+                ? prev
+                : [payload.new, ...prev].slice(0, 50)
+            )
+          }
+        }
+      )
+      .subscribe()
+
+    return () => {
+      window.clearInterval(poll)
+      void supabase.removeChannel(channel)
+    }
+  }, [user?.auth_id, fetchNotifications, supabase])
 
   // Listen for login events to fetch notifications
   useEffect(() => {

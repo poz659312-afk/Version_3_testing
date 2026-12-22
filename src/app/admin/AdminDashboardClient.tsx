@@ -60,7 +60,8 @@ import {
   User,
   Lightbulb,
   MessageSquareWarning,
-  CheckCheck
+  CheckCheck,
+  Megaphone
 } from 'lucide-react'
 import { 
   updateUserProfile, 
@@ -77,6 +78,7 @@ import {
   getUserAnalytics
 } from './actions'
 import ExecutiveReportView from '@/components/admin/ExecutiveReportView'
+import CreateAnnouncementPanel from '@/components/admin/CreateAnnouncementPanel'
 import { 
   getAllReports, 
   updateReportStatusAndReply, 
@@ -1174,7 +1176,7 @@ export default function AdminDashboardClient({
 
       {/* Tabs System */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-        <TabsList className="relative grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 h-auto bg-black/5 dark:bg-white/5 backdrop-blur-md p-1.5 rounded-xl border border-black/10 dark:border-white/10 max-w-6xl mb-8">
+        <TabsList className="relative grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-9 h-auto bg-black/5 dark:bg-white/5 backdrop-blur-md p-1.5 rounded-xl border border-black/10 dark:border-white/10 max-w-6xl mb-8">
           <TabsTrigger 
             value="users" 
             className="relative flex items-center justify-center gap-2 rounded-lg py-2.5 text-sm font-medium transition-all duration-300 text-muted-foreground hover:text-foreground data-[state=active]:text-white focus-visible:outline-none select-none cursor-pointer bg-transparent data-[state=active]:!bg-transparent data-[state=active]:!shadow-none"
@@ -1188,6 +1190,21 @@ export default function AdminDashboardClient({
             )}
             <UserCog className={`w-4 h-4 transition-transform duration-300 ${activeTab === 'users' ? 'scale-110 rotate-3' : 'hover:scale-110'}`} />
             <span>User Directory</span>
+          </TabsTrigger>
+
+          <TabsTrigger 
+            value="announcements"
+            className="relative flex items-center justify-center gap-2 rounded-lg py-2.5 text-sm font-medium transition-all duration-300 text-muted-foreground hover:text-foreground data-[state=active]:text-black focus-visible:outline-none select-none cursor-pointer bg-transparent data-[state=active]:!bg-transparent data-[state=active]:!shadow-none"
+          >
+            {activeTab === 'announcements' && (
+              <motion.div
+                layoutId="active-admin-tab"
+                className="absolute inset-0 bg-amber-400 rounded-lg -z-10 shadow-lg shadow-amber-400/30"
+                transition={{ type: 'spring', stiffness: 350, damping: 30 }}
+              />
+            )}
+            <Megaphone className={`w-4 h-4 transition-transform duration-300 ${activeTab === 'announcements' ? 'scale-110 -rotate-6' : 'hover:scale-110'}`} />
+            <span>Announcements</span>
           </TabsTrigger>
 
           <TabsTrigger 
@@ -1500,6 +1517,16 @@ export default function AdminDashboardClient({
         </TabsContent>
 
         {/* Tab: System Analytics & Trends */}
+        <TabsContent value="announcements" className="mt-0 focus-visible:outline-none">
+          <motion.div
+            initial={{ opacity: 0, y: 15 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.25, ease: 'easeOut' }}
+          >
+            <CreateAnnouncementPanel />
+          </motion.div>
+        </TabsContent>
+
         <TabsContent value="analytics" className="mt-0 focus-visible:outline-none">
           {isAnalyticsLoading && (
             <Card className="bg-card border-border shadow-md p-10 flex flex-col items-center justify-center min-h-[400px]">
