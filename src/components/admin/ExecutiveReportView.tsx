@@ -525,6 +525,11 @@ export default function ExecutiveReportView() {
                   {new Date(reportData.timeframe.toDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
                 </strong>
               </div>
+              {reportData.timeframe.endDateCapped && (
+                <div className="text-[11px] text-amber-500 font-semibold">
+                  End date capped at generation time (future dates are not reported).
+                </div>
+              )}
               <div className="flex items-center justify-between gap-4 text-muted-foreground print:text-gray-600">
                 <span>Duration / Comparison:</span>
                 <strong className="text-foreground print:text-black">
@@ -560,7 +565,9 @@ export default function ExecutiveReportView() {
                   {reportData.quizzes.performance.totalAttemptsInPeriod.toLocaleString()}
                 </div>
                 <div className="text-[11px] font-bold flex items-center gap-1">
-                  {reportData.quizzes.performance.attemptGrowthRate >= 0 ? (
+                  {reportData.quizzes.performance.attemptGrowthRate === null ? (
+                    <span className="text-muted-foreground">Baseline period — no prior window to compare</span>
+                  ) : reportData.quizzes.performance.attemptGrowthRate >= 0 ? (
                     <span className="text-emerald-500 flex items-center gap-0.5">
                       <ArrowUpRight className="w-3.5 h-3.5" />
                       +{reportData.quizzes.performance.attemptGrowthRate}% vs prior period
@@ -613,9 +620,88 @@ export default function ExecutiveReportView() {
                 </div>
                 <div className="text-[11px] text-emerald-500 font-bold flex items-center gap-1">
                   <ArrowUpRight className="w-3.5 h-3.5" />
-                  <span>+{reportData.users.newUsersInPeriod} new students in window (+{reportData.users.growthRate}%)</span>
+                  <span>
+                    +{reportData.users.newUsersInPeriod.toLocaleString()} new students in window
+                    {reportData.users.growthRate === null
+                      ? ' (baseline period)'
+                      : ` (+${reportData.users.growthRate}%)`}
+                  </span>
                 </div>
               </div>
+            </div>
+          </div>
+
+
+          {/* IMPACT INSIGHTS: derived from report data, never hardcoded */}
+          <div className="space-y-3 min-w-0 w-full">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground print:text-gray-500 flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-primary" />
+              <span>Impact Insights</span>
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {[
+                {
+                  title: 'Repeat practice, not one-time visits',
+                  value: `${reportData.insights.attemptsPerActiveSolver} attempts / active solver`,
+                  detail: `${reportData.insights.solverAdoptionRate}% of registered students solved quizzes; ${reportData.insights.attemptsPerRegisteredStudent} attempts per registered student.`,
+                },
+                {
+                  title: 'A question bank used at scale',
+                  value: `${reportData.insights.attemptsPerQuiz} attempts / quiz`,
+                  detail: `${reportData.insights.questionsPerQuiz} questions per quiz; the top 10 quizzes concentrate ${reportData.insights.topTenAttemptShare}% of attempts.`,
+                },
+                {
+                  title: 'Quality alongside volume',
+                  value: `${reportData.insights.goodOrMasteryShare}% Good or Mastery`,
+                  detail: `${reportData.insights.completionRate}% of attempts are completed to the end.`,
+                },
+                {
+                  title: 'Exam-season demand surges',
+                  value: `${reportData.insights.peakDailyAttempts.toLocaleString()} attempts on the peak day`,
+                  detail: `Versus ${reportData.insights.averageDailyAttempts} attempts/day on average (${reportData.insights.peakToAverageRatio}x).`,
+                },
+                {
+                  title: 'Catalog concentration and the senior gap',
+                  value: `${reportData.insights.topTwoLevelQuizShare}% in ${reportData.insights.topTwoLevelNames.join(' + ') || 'top levels'}`,
+                  detail: `Level 4 holds only ${reportData.insights.levelFourQuizCount} quizzes (${reportData.insights.levelFourQuizShare}% of the catalog).`,
+                },
+                {
+                  title: 'A clear core community',
+                  value: `${reportData.insights.topSpecializationName} ${reportData.insights.topSpecializationShare}%`,
+                  detail: 'Largest specialization share of registered students.',
+                },
+                {
+                  title: 'Dense early Study Spaces',
+                  value: `${reportData.insights.studyMembersPerSpace} members / space`,
+                  detail: `${reportData.engagement.studyRoomMembersCount.toLocaleString()} unique approved members (${reportData.insights.studyAdoptionRate}% of registered students).`,
+                },
+                {
+                  title: 'A real power-user economy',
+                  value: `${reportData.insights.upperCoinTierShare}% in upper coin tiers`,
+                  detail: `Average balance is ${reportData.insights.averageCoinsPerUser.toLocaleString()} coins per registered student.`,
+                },
+                {
+                  title: 'Direct reach to students',
+                  value: `${reportData.insights.notificationsPerStudent} notifications / student`,
+                  detail: 'Stored notifications per registered student, before targeted announcements.',
+                },
+                {
+                  title: 'AI: early adoption, deep use',
+                  value: `${reportData.insights.aiAdoptionRate}% AI adoption`,
+                  detail: `${reportData.insights.tokensPerAiLearner.toLocaleString()} tokens per active AI learner.`,
+                },
+                {
+                  title: 'Low formal support burden',
+                  value: `${reportData.insights.ticketsPerThousandStudents} tickets / 1,000 students`,
+                  detail: 'Formal tickets only; students may also report issues elsewhere.',
+                },
+              ].map((insight) => (
+                <div key={insight.title} className="p-4 rounded-2xl bg-card border border-primary/25 print:border-gray-300 space-y-1">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-primary">{insight.title}</span>
+                  <div className="text-lg font-black text-foreground print:text-black">{insight.value}</div>
+                  <p className="text-[11px] text-muted-foreground print:text-gray-600 leading-relaxed">{insight.detail}</p>
+                </div>
+              ))}
             </div>
           </div>
 
@@ -1040,11 +1126,11 @@ export default function ExecutiveReportView() {
                   <AlertTriangle className="w-4 h-4 text-destructive" />
                   <h4 className="text-xs font-bold text-foreground print:text-black">Top 5 Most Challenging Quizzes (Lowest Scores)</h4>
                 </div>
-                <p className="text-[11px] text-muted-foreground">Lectures where students struggled the most (candidates for TA review or extra explanations).</p>
+                <p className="text-[11px] text-muted-foreground">Lowest averages among quizzes with at least 30 attempts (candidates for TA review or extra explanations).</p>
 
                 <div className="space-y-2 pt-1">
                   {reportData.quizzes.performance.hardestQuizzes.length === 0 ? (
-                    <p className="text-xs text-muted-foreground py-2">No quiz attempts in this window.</p>
+                    <p className="text-xs text-muted-foreground py-2">No quiz reached the 30-attempt threshold in this window.</p>
                   ) : (
                     reportData.quizzes.performance.hardestQuizzes.map((q, idx) => (
                       <div key={idx} className="p-2.5 rounded-xl bg-card border border-destructive/20 flex items-center justify-between text-xs">
@@ -1067,11 +1153,11 @@ export default function ExecutiveReportView() {
                   <CheckCircle2 className="w-4 h-4 text-emerald-500" />
                   <h4 className="text-xs font-bold text-foreground print:text-black">Top 5 Highest Scoring Quizzes (Mastery)</h4>
                 </div>
-                <p className="text-[11px] text-muted-foreground">Lectures with the highest comprehension and student success rates.</p>
+                <p className="text-[11px] text-muted-foreground">Highest averages among quizzes with at least 30 attempts.</p>
 
                 <div className="space-y-2 pt-1">
                   {reportData.quizzes.performance.highestScoringQuizzes.length === 0 ? (
-                    <p className="text-xs text-muted-foreground py-2">No quiz attempts in this window.</p>
+                    <p className="text-xs text-muted-foreground py-2">No quiz reached the 30-attempt threshold in this window.</p>
                   ) : (
                     reportData.quizzes.performance.highestScoringQuizzes.map((q, idx) => (
                       <div key={idx} className="p-2.5 rounded-xl bg-card border border-emerald-500/20 flex items-center justify-between text-xs">
@@ -1118,10 +1204,16 @@ export default function ExecutiveReportView() {
                   </div>
                 </div>
                 <div className="p-3 rounded-xl bg-muted/30 border border-border/40">
-                  <span className="text-[11px] text-muted-foreground block">Study Space Members</span>
+                  <span className="text-[11px] text-muted-foreground block">Study Space Members (unique approved)</span>
                   <div className="text-xl font-black text-purple-500 mt-0.5">
-                    {reportData.engagement.studyRoomMembersCount}
+                    {reportData.engagement.studyRoomMembersCount.toLocaleString()}
                   </div>
+                  <span className="text-[10px] text-muted-foreground block">
+                    {reportData.engagement.studyRoomMembershipsCount.toLocaleString()} approved memberships
+                    {reportData.engagement.studyRoomPendingCount > 0
+                      ? ` · ${reportData.engagement.studyRoomPendingCount.toLocaleString()} pending`
+                      : ''}
+                  </span>
                 </div>
               </div>
 
@@ -1249,24 +1341,26 @@ export default function ExecutiveReportView() {
                   </div>
                 </div>
                 <div className="p-3 rounded-xl bg-muted/30 border border-border/40">
-                  <span className="text-[11px] text-muted-foreground block">Avg AI Response Latency</span>
-                  <div className="text-xl font-black text-emerald-500 mt-0.5">{reportData.aiUsage.averageResponseTimeMs}ms</div>
+                  <span className="text-[11px] text-muted-foreground block">Estimated AI Queries (modeled)</span>
+                  <div className="text-xl font-black text-emerald-500 mt-0.5">{reportData.aiUsage.totalAiQueries.toLocaleString()}</div>
+                  <span className="text-[10px] text-muted-foreground block">Tokens ÷ 800; not a measured request count.</span>
                 </div>
                 <div className="p-3 rounded-xl bg-muted/30 border border-border/40">
-                  <span className="text-[11px] text-muted-foreground block">Commercial Value Saved</span>
-                  <div className="text-xl font-black text-primary mt-0.5">${reportData.aiUsage.estimatedCostSaved}</div>
+                  <span className="text-[11px] text-muted-foreground block">Modeled Token Cost</span>
+                  <div className="text-xl font-black text-primary mt-0.5">${reportData.aiUsage.modeledTokenCostUsd}</div>
+                  <span className="text-[10px] text-muted-foreground block">At $0.75 per 1M tokens; not measured savings.</span>
                 </div>
               </div>
 
               {/* Subject Demand Table */}
               <div>
-                <span className="text-xs font-bold text-foreground print:text-black block mb-2">Most Queried Academic Topics &amp; Courses:</span>
+                <span className="text-xs font-bold text-foreground print:text-black block mb-2">Most Practiced Lectures (Quiz Demand):</span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                  {reportData.aiUsage.popularSubjects.map((sub, i) => (
+                  {reportData.aiUsage.mostPracticedLectures.map((sub, i) => (
                     <div key={i} className="p-2.5 rounded-xl bg-muted/40 border border-border/50 text-xs flex items-center justify-between">
                       <span className="truncate mr-2 font-medium">{sub.name}</span>
                       <Badge variant="secondary" className="font-mono text-[10px] shrink-0">
-                        {sub.queries} queries
+                        {sub.attempts.toLocaleString()} attempts
                       </Badge>
                     </div>
                   ))}
@@ -1339,7 +1433,7 @@ export default function ExecutiveReportView() {
           <div className="space-y-3">
             <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground print:text-gray-500 flex items-center gap-2">
               <Server className="w-4 h-4 text-emerald-500" />
-              <span>9. Cloud Infrastructure &amp; Live Database Catalog (Vercel &amp; Supabase)</span>
+              <span>9. Database Catalog (Live Counts) &amp; Modeled Edge Estimate</span>
             </h3>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1351,7 +1445,7 @@ export default function ExecutiveReportView() {
                     <h4 className="text-xs font-bold text-foreground">Supabase PostgreSQL Live Catalog</h4>
                   </div>
                   <Badge variant="outline" className="border-emerald-500/30 text-emerald-500 bg-emerald-500/10 text-[10px]">
-                    {reportData.infrastructure.supabase.connectionPoolStatus}
+                    Live counts
                   </Badge>
                 </div>
 
@@ -1370,10 +1464,10 @@ export default function ExecutiveReportView() {
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Cloud className="w-4 h-4 text-blue-500" />
-                    <h4 className="text-xs font-bold text-foreground">Vercel Edge Network &amp; Compute Telemetry</h4>
+                    <h4 className="text-xs font-bold text-foreground">Modeled Edge Estimate (Not Provider Telemetry)</h4>
                   </div>
                   <Badge variant="outline" className="border-blue-500/30 text-blue-500 bg-blue-500/10 text-[10px]">
-                    {reportData.infrastructure.vercel.systemHealth}
+                    Modeled estimate
                   </Badge>
                 </div>
 
@@ -1383,21 +1477,17 @@ export default function ExecutiveReportView() {
                     <strong className="text-foreground font-mono">{reportData.infrastructure.vercel.estimatedEdgeRequests.toLocaleString()}</strong>
                   </div>
                   <div className="flex items-center justify-between p-2 rounded-xl bg-muted/30">
-                    <span className="text-muted-foreground">Serverless Function Invocations:</span>
+                    <span className="text-muted-foreground">Estimated Function Invocations:</span>
                     <strong className="text-foreground font-mono">{reportData.infrastructure.vercel.serverlessInvocations.toLocaleString()}</strong>
                   </div>
                   <div className="flex items-center justify-between p-2 rounded-xl bg-muted/30">
-                    <span className="text-muted-foreground">Edge Bandwidth Transferred:</span>
+                    <span className="text-muted-foreground">Estimated Edge Bandwidth:</span>
                     <strong className="text-foreground font-mono">{reportData.infrastructure.vercel.bandwidthUsedGb} GB</strong>
                   </div>
-                  <div className="flex items-center justify-between p-2 rounded-xl bg-muted/30">
-                    <span className="text-muted-foreground">Fast Cache Hit Ratio:</span>
-                    <strong className="text-blue-500 font-mono">{reportData.infrastructure.vercel.cacheHitRatio}%</strong>
-                  </div>
-                  <div className="flex items-center justify-between p-2 rounded-xl bg-muted/30">
-                    <span className="text-muted-foreground">Average Query Latency:</span>
-                    <strong className="text-emerald-500 font-mono">{reportData.infrastructure.supabase.avgQueryLatencyMs}ms (P95)</strong>
-                  </div>
+                  <p className="text-[10px] text-muted-foreground leading-relaxed pt-1">
+                    Modeled from registered students, window length, quiz attempts, and estimated AI queries.
+                    This is not Vercel-billed telemetry and excludes cache, latency, and uptime claims.
+                  </p>
                 </div>
               </div>
             </div>
