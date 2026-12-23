@@ -170,6 +170,10 @@ export default function AdminDashboardClient({
     unresolved: number
   }>({ total: 0, open: 0, inProgress: 0, resolved: 0, closed: 0, unresolved: 0 })
 
+  // Read-only complaint viewer popup state (separate from the reply form,
+  // so reading a complaint can never trigger a status change)
+  const [viewingReport, setViewingReport] = useState<UserReport | null>(null)
+
   // Reply & Status Dialog state
   const [selectedReport, setSelectedReport] = useState<UserReport | null>(null)
   const [adminReplyText, setAdminReplyText] = useState<string>('')
@@ -3060,20 +3064,26 @@ export default function AdminDashboardClient({
                               <TableCell>{getCategoryBadge()}</TableCell>
 
                               <TableCell>
-                                <div className="space-y-1 max-w-md">
-                                  <div className="font-bold text-xs text-foreground line-clamp-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setViewingReport(rep)}
+                                  aria-label="View full complaint"
+                                  title="Tap to read the full complaint"
+                                  className="block w-full space-y-1 max-w-md text-left rounded-lg px-1.5 py-1 -mx-1.5 cursor-pointer transition-colors hover:bg-amber-400/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                                >
+                                  <span className="block font-bold text-xs text-foreground line-clamp-1" dir="auto">
                                     {rep.title}
-                                  </div>
-                                  <div className="text-[11px] text-muted-foreground line-clamp-2 leading-relaxed">
+                                  </span>
+                                  <span className="block text-[11px] text-muted-foreground line-clamp-2 leading-relaxed" dir="auto">
                                     {rep.description}
-                                  </div>
+                                  </span>
                                   {rep.admin_reply && (
-                                    <div className="text-[10px] text-primary bg-primary/10 px-2 py-0.5 rounded border border-primary/20 line-clamp-1 inline-flex items-center gap-1 mt-1">
-                                      <CheckCheck className="w-3 h-3" />
+                                    <span className="text-[10px] text-primary bg-primary/10 px-2 py-0.5 rounded border border-primary/20 line-clamp-1 inline-flex items-center gap-1 mt-1">
+                                      <CheckCheck className="w-3 h-3 shrink-0" />
                                       Admin reply: {rep.admin_reply}
-                                    </div>
+                                    </span>
                                   )}
-                                </div>
+                                </button>
                               </TableCell>
 
                               <TableCell>
@@ -3163,6 +3173,160 @@ export default function AdminDashboardClient({
           <ExecutiveReportView />
         </TabsContent>
       </Tabs>
+
+      {/* Read-only Complaint Viewer Popup */}
+      <Dialog open={viewingReport !== null} onOpenChange={(open) => !open && setViewingReport(null)}>
+        <DialogContent
+          className="w-[94vw] max-w-2xl max-h-[85vh] overflow-hidden rounded-[2rem] border border-amber-400/30 bg-zinc-950/95 p-0 text-zinc-50 shadow-[0_40px_120px_-20px_rgba(0,0,0,0.9)] font-rubik"
+          dir="ltr"
+        >
+          {viewingReport && (
+            <div className="relative flex max-h-[85vh] flex-col overflow-hidden">
+              <div className="pointer-events-none absolute -right-20 -top-20 h-56 w-56 rounded-full bg-amber-400/20 blur-[80px]" />
+
+              {/* Header: badges */}
+              <div className="relative shrink-0 border-b border-amber-400/20 px-5 pb-4 pt-5 sm:px-7">
+                <div className="flex flex-wrap items-center gap-2 pr-10">
+                  <Badge variant="outline" className="border-amber-400/30 bg-amber-400/10 text-amber-200 capitalize">
+                    {viewingReport.category.replace('_', ' ')}
+                  </Badge>
+                  <Badge
+                    variant="outline"
+                    className={
+                      viewingReport.priority === 'urgent'
+                        ? 'border-red-500/40 bg-red-500/10 text-red-400'
+                        : viewingReport.priority === 'low'
+                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400'
+                        : 'border-blue-500/40 bg-blue-500/10 text-blue-400'
+                    }
+                  >
+                    {viewingReport.priority === 'urgent' ? '🔥 Urgent' : viewingReport.priority === 'low' ? 'Low' : 'Normal'}
+                  </Badge>
+                  <Badge variant="outline" className="border-zinc-500/40 bg-zinc-500/10 text-zinc-300 capitalize">
+                    {viewingReport.status.replace('_', ' ')}
+                  </Badge>
+                </div>
+                <DialogTitle
+                  dir="auto"
+                  className="mt-3 text-start text-lg font-extrabold leading-snug text-zinc-50 sm:text-xl"
+                >
+                  {viewingReport.title}
+                </DialogTitle>
+                <DialogDescription className="sr-only">
+                  Full complaint details from {viewingReport.username}
+                </DialogDescription>
+              </div>
+
+              {/* Scrollable body */}
+              <div className="relative flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-7">
+                <p
+                  dir="auto"
+                  className="whitespace-pre-wrap break-words rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 text-start text-sm leading-7 text-zinc-200 sm:text-base"
+                >
+                  {viewingReport.description}
+                </p>
+
+                {/* Meta */}
+                <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+                  <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3">
+                    <span className="text-zinc-500">Student</span>
+                    <div className="mt-0.5 font-bold text-zinc-100" dir="auto">{viewingReport.username}</div>
+                    {viewingReport.user_email && (
+                      <div className="mt-0.5 break-all font-mono text-[11px] text-zinc-400">{viewingReport.user_email}</div>
+                    )}
+                    {viewingReport.user_phone && (
+                      <div className="mt-0.5 font-mono text-[11px] text-zinc-400" dir="ltr">{viewingReport.user_phone}</div>
+                    )}
+                  </div>
+                  <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3">
+                    <span className="text-zinc-500">Submitted</span>
+                    <div className="mt-0.5 font-bold text-zinc-100">
+                      {new Date(viewingReport.created_at).toLocaleString('en-US')}
+                    </div>
+                    {viewingReport.updated_at && viewingReport.updated_at !== viewingReport.created_at && (
+                      <div className="mt-0.5 text-[11px] text-zinc-400">
+                        Updated: {new Date(viewingReport.updated_at).toLocaleString('en-US')}
+                      </div>
+                    )}
+                    {viewingReport.resolved_at && (
+                      <div className="mt-0.5 text-[11px] text-zinc-400">
+                        Resolved: {new Date(viewingReport.resolved_at).toLocaleString('en-US')}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {(viewingReport.page_url || viewingReport.screenshot_url) && (
+                  <div className="space-y-2 text-xs">
+                    {viewingReport.page_url && (
+                      <div className="flex items-center gap-2 font-mono">
+                        <span className="shrink-0 text-zinc-500">Page:</span>
+                        <a
+                          href={viewingReport.page_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="truncate text-amber-300 hover:underline"
+                        >
+                          {viewingReport.page_url}
+                        </a>
+                      </div>
+                    )}
+                    {viewingReport.screenshot_url && (
+                      <div className="flex items-center gap-2">
+                        <span className="shrink-0 text-zinc-500">Screenshot:</span>
+                        <a
+                          href={viewingReport.screenshot_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="flex items-center gap-1 text-amber-300 hover:underline"
+                        >
+                          <ExternalLink className="h-3 w-3" /> View Attachment
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {viewingReport.admin_reply && (
+                  <div className="rounded-2xl border border-amber-400/25 bg-amber-400/5 p-4">
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                      <CheckCheck className="h-3.5 w-3.5" />
+                      Admin reply{viewingReport.admin_name ? ` — ${viewingReport.admin_name}` : ''}
+                    </div>
+                    <p dir="auto" className="mt-2 whitespace-pre-wrap break-words text-start text-sm leading-7 text-zinc-200">
+                      {viewingReport.admin_reply}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {/* Footer */}
+              <div className="relative flex shrink-0 items-center justify-end gap-2.5 border-t border-amber-400/20 px-5 py-4 sm:px-7">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setViewingReport(null)}
+                  className="rounded-full text-xs text-zinc-300 hover:bg-zinc-800 hover:text-zinc-50"
+                >
+                  Close
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    const report = viewingReport
+                    setViewingReport(null)
+                    handleOpenReplyDialog(report)
+                  }}
+                  className="rounded-full bg-amber-400 px-5 text-xs font-bold text-black shadow-lg shadow-amber-400/20 hover:bg-amber-300"
+                >
+                  <MessageSquare className="mr-1.5 h-3.5 w-3.5" />
+                  Reply &amp; Status
+                </Button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
 
       {/* Admin Reply & Status Dialog */}
       <Dialog open={selectedReport !== null} onOpenChange={(open) => !open && setSelectedReport(null)}>
