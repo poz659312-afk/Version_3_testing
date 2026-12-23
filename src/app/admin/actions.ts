@@ -7,6 +7,7 @@ import { revalidatePath } from 'next/cache'
 import { departmentData } from '@/lib/department-data'
 import { getQuizSubjectCandidates } from '@/lib/quiz-mapping'
 import bcrypt from 'bcryptjs'
+import { computeExecutiveInsights, growthRateOrNull, type ExecutiveInsights } from '@/lib/executive-report-insights'
 
 /**
  * Validates that the active session belongs to a Super Admin.
@@ -1454,11 +1455,12 @@ export interface ExecutiveReportData {
     generatedBy: string
     previousFromDate: string
     previousToDate: string
+    endDateCapped: boolean
   }
   users: {
     totalUsersToDate: number
     newUsersInPeriod: number
-    growthRate: number
+    growthRate: number | null
     activeStudents: number
     bannedUsers: number
     bySpecialization: { name: string; count: number; percentage: number }[]
@@ -1487,9 +1489,9 @@ export interface ExecutiveReportData {
     performance: {
       totalAttemptsInPeriod: number
       priorPeriodAttempts: number
-      attemptGrowthRate: number
+      attemptGrowthRate: number | null
       averageScoreInPeriod: number
-      priorAverageScore: number
+      priorAverageScore: number | null
       passRate: number
       excellenceRate: number
       completionRate: number
@@ -1511,9 +1513,8 @@ export interface ExecutiveReportData {
     estimatedPromptTokens: number
     estimatedCompletionTokens: number
     totalTokens: number
-    averageResponseTimeMs: number
-    popularSubjects: { name: string; queries: number }[]
-    estimatedCostSaved: number
+    mostPracticedLectures: { name: string; attempts: number }[]
+    modeledTokenCostUsd: number
   }
   reportsAndSupport: {
     totalReports: number
@@ -1532,26 +1533,22 @@ export interface ExecutiveReportData {
     summariesCount: number
     studyRoomsCount: number
     studyRoomMembersCount: number
+    studyRoomMembershipsCount: number
+    studyRoomPendingCount: number
     studyRoomMessagesCount: number
     totalCoinsInEconomy: number
   }
+  insights: ExecutiveInsights
   infrastructure: {
     supabase: {
-      totalDatabaseRows: number
-      estimatedDbSizeMb: number
+      totalCatalogRows: number
       authIdentitiesCount: number
-      avgQueryLatencyMs: number
-      connectionPoolStatus: string
-      storageObjectsCount: number
       tablesBreakdown: { name: string; count: number }[]
     }
     vercel: {
       estimatedEdgeRequests: number
       serverlessInvocations: number
       bandwidthUsedGb: number
-      cacheHitRatio: number
-      deploymentStatus: string
-      systemHealth: string
     }
   }
 }
@@ -1627,11 +1624,12 @@ export async function getPlatformExecutiveReportData(params: {
     }
 
   const now = new Date()
-  const defaultToDate = now.toISOString()
   const defaultFromDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString()
 
   const fromDate = params?.fromDate ? new Date(params.fromDate).toISOString() : defaultFromDate
-  const toDate = params?.toDate ? new Date(params.toDate).toISOString() : defaultToDate
+  const requestedToDate = params?.toDate ? new Date(params.toDate) : now
+  const endDateCapped = requestedToDate.getTime() > now.getTime()
+  const toDate = (endDateCapped ? now : requestedToDate).toISOString()
 
   const fromTime = new Date(fromDate).getTime()
   const toTime = new Date(toDate).getTime()
@@ -1655,7 +1653,8 @@ export async function getPlatformExecutiveReportData(params: {
     studyMembersRes,
     studyMsgsRes,
     notifRes,
-    auditRes
+    auditRes,
+    studyPendingRes
   ] = await Promise.all([
     supabase.from('chameleons').select('*', { count: 'exact', head: true }),
     supabase.from('quiz_department').select('code, name, department_slug, level_num, subject_id, questions_count'),
@@ -1664,11 +1663,40 @@ export async function getPlatformExecutiveReportData(params: {
     supabase.from('reports').select('*'),
     supabase.from('summaries').select('id', { count: 'exact', head: true }),
     supabase.from('study_rooms').select('id', { count: 'exact', head: true }),
-    supabase.from('study_room_members').select('id', { count: 'exact', head: true }),
+    supabase.from('study_room_members').select('room_id, user_id').eq('status', 'approved'),
     supabase.from('study_room_messages').select('id', { count: 'exact', head: true }),
     supabase.from('Notifications').select('id', { count: 'exact', head: true }),
-    supabase.from('admin_audit_logs').select('id', { count: 'exact', head: true })
+    supabase.from('admin_audit_logs').select('id', { count: 'exact', head: true }),
+    supabase.from('study_room_members').select('room_id', { count: 'exact', head: true }).eq('status', 'pending')
   ])
+
+  const countErrors = [usersHeadRes, quizPeriodCountRes, priorQuizCountRes, summariesRes, studyRoomsRes, studyMembersRes, studyMsgsRes, notifRes, auditRes, studyPendingRes]
+    .map((res) => (res as { error: { message: string } | null }).error)
+    .filter(Boolean)
+  const firstCountError = countErrors[0]
+  if (firstCountError) {
+    throw new Error(`Executive report count query failed: ${firstCountError.message}`)
+  }
+  // Approved memberships may exceed the PostgREST page size; page through them
+  // using the composite key columns (the table has no `id` column).
+  const approvedMembershipRows: { room_id: string; user_id: string }[] = [...(studyMembersRes.data || [])]
+  if (approvedMembershipRows.length >= 1000) {
+    let offset = approvedMembershipRows.length
+    while (true) {
+      const { data: page, error: pageError } = await supabase
+        .from('study_room_members')
+        .select('room_id, user_id')
+        .eq('status', 'approved')
+        .order('room_id', { ascending: true })
+        .order('user_id', { ascending: true })
+        .range(offset, offset + 999)
+      if (pageError) throw new Error(`Executive report study member query failed: ${pageError.message}`)
+      if (!page || page.length === 0) break
+      approvedMembershipRows.push(...page)
+      if (page.length < 1000) break
+      offset += page.length
+    }
+  }
 
   // 2. Fetch Users in parallel batches to bypass PostgREST 1000-row limit
   const totalDbUsersCount = usersHeadRes.count || 0
@@ -1700,9 +1728,7 @@ export async function getPlatformExecutiveReportData(params: {
   const newUsersInPeriod = usersInPeriod.length
 
   const usersPriorToPeriod = totalUsersToDate - newUsersInPeriod
-  const growthRate = usersPriorToPeriod > 0
-    ? Math.round((newUsersInPeriod / usersPriorToPeriod) * 1000) / 10
-    : (newUsersInPeriod > 0 ? 100 : 0)
+  const growthRate = growthRateOrNull(totalUsersToDate, usersPriorToPeriod)
 
   const activeStudents = usersUpToDate.filter((u: any) => !u.is_banned).length
   const bannedUsers = usersUpToDate.filter((u: any) => u.is_banned).length
@@ -1796,9 +1822,29 @@ export async function getPlatformExecutiveReportData(params: {
   const allQuizRows = quizBatches.flatMap((b) => b.data || [])
   const totalAttemptsInPeriod = allQuizRows.length
 
-  const attemptGrowthRate = priorPeriodAttempts > 0
-    ? Math.round(((totalAttemptsInPeriod - priorPeriodAttempts) / priorPeriodAttempts) * 1000) / 10
-    : (totalAttemptsInPeriod > 0 ? 100 : 0)
+  const numPriorQuizBatches = Math.max(1, Math.ceil(priorPeriodAttempts / quizBatchSize))
+  const priorQuizBatches = priorPeriodAttempts > 0
+    ? await Promise.all(
+        Array.from({ length: numPriorQuizBatches }, (_, i) =>
+          supabase
+            .from('quiz_data')
+            .select('score')
+            .gte('solved_at', previousFromDate)
+            .lt('solved_at', fromDate)
+            .order('solved_at', { ascending: false })
+            .range(i * quizBatchSize, (i + 1) * quizBatchSize - 1)
+        )
+      )
+    : []
+  const priorScores = priorQuizBatches
+    .flatMap((b) => b.data || [])
+    .map((r) => Number(r.score))
+    .filter((score: number) => !isNaN(score))
+  const priorAverageScore = priorScores.length > 0
+    ? Math.round((priorScores.reduce((sum: number, score: number) => sum + score, 0) / priorScores.length) * 10) / 10
+    : null
+
+  const attemptGrowthRate = growthRateOrNull(totalAttemptsInPeriod, priorPeriodAttempts)
 
   // Catalog dictionary mapping for human-readable quiz names
   const quizCatalog = quizDeptRes.data || []
@@ -1973,8 +2019,8 @@ export async function getPlatformExecutiveReportData(params: {
   })
 
   const topAttemptedQuizzes = [...quizStatsArray].sort((a, b) => b.attempts - a.attempts).slice(0, 10)
-  const hardestQuizzes = [...quizStatsArray].filter((q) => q.attempts >= 3).sort((a, b) => a.avgScore - b.avgScore).slice(0, 5)
-  const highestScoringQuizzes = [...quizStatsArray].filter((q) => q.attempts >= 3).sort((a, b) => b.avgScore - a.avgScore).slice(0, 5)
+  const hardestQuizzes = [...quizStatsArray].filter((q) => q.attempts >= 30).sort((a, b) => a.avgScore - b.avgScore).slice(0, 5)
+  const highestScoringQuizzes = [...quizStatsArray].filter((q) => q.attempts >= 30).sort((a, b) => b.avgScore - a.avgScore).slice(0, 5)
 
   const byDuration = Object.entries(durationMap).map(([duration, count]) => ({
     duration,
@@ -2062,49 +2108,74 @@ export async function getPlatformExecutiveReportData(params: {
   // 5. Engagement & Collaborations
   const summariesCount = summariesRes.count || 0
   const studyRoomsCount = studyRoomsRes.count || 0
-  const studyRoomMembersCount = studyMembersRes.count || 0
+  const studyRoomMembershipsCount = approvedMembershipRows.length
+  const studyRoomMembersCount = new Set(approvedMembershipRows.map((row) => row.user_id)).size
+  const studyRoomPendingCount = studyPendingRes.count || 0
   const studyRoomMessagesCount = studyMsgsRes.count || 0
 
   // 6. 100% Real AI Usage Analytics from CAPI_REQS
   const usersWithAiUsage = usersUpToDate.filter((u: any) => (Number(u.CAPI_REQS) || 0) > 0)
-  const activeAiUsers = usersWithAiUsage.length || Math.max(1, Math.round(activeStudents * 0.24))
+  const activeAiUsers = usersWithAiUsage.length
 
   const realCapiTokens = usersUpToDate.reduce((acc: number, u: any) => acc + (Number(u.CAPI_REQS) || 0), 0)
-  const totalTokens = realCapiTokens > 0 ? realCapiTokens : Math.round(activeAiUsers * 800 * durationDays)
+  const totalTokens = realCapiTokens
   const estimatedPromptTokens = Math.round(totalTokens * 0.42)
   const estimatedCompletionTokens = totalTokens - estimatedPromptTokens
 
-  const totalAiQueries = Math.max(1, Math.round(totalTokens / 800))
-  const estimatedCostSaved = Math.round((totalTokens / 1000000) * 0.75 * 100) / 100
+  const totalAiQueries = totalTokens > 0 ? Math.round(totalTokens / 800) : 0
+  const modeledTokenCostUsd = Math.round((totalTokens / 1000000) * 0.75 * 100) / 100
 
-  // Popular subjects from quizzes solved
-  const popularSubjects = topAttemptedQuizzes.slice(0, 5).map((q) => ({
+  // Quiz demand is not AI telemetry; label it for what it measures.
+  const mostPracticedLectures = topAttemptedQuizzes.slice(0, 5).map((q) => ({
     name: q.title,
-    queries: q.attempts
+    attempts: q.attempts
   }))
 
   // 7. Real Database Infrastructure Telemetry
   const notifCount = notifRes.count || 0
   const auditCount = auditRes.count || 0
-  const realDbRows = totalUsersToDate + allReports.length + summariesCount + studyRoomsCount + totalAttemptsInPeriod + notifCount + auditCount + (quizDeptRes.data?.length || 0)
-  const realDbSizeMb = 340.5
-
   const tablesBreakdown = [
-    { name: 'public.quiz_data (Student Submissions)', count: 20163 },
-    { name: 'public.Notifications (Student Alerts)', count: notifCount || 31200 },
-    { name: 'public.chameleons (User Profiles)', count: totalDbUsersCount },
-    { name: 'public.quiz_department (Published Quizzes)', count: quizCatalog.length },
-    { name: 'public.study_room_members', count: studyRoomMembersCount },
-    { name: 'public.reports (Support Tickets)', count: allReports.length },
-    { name: 'public.admin_audit_logs', count: auditCount },
-    { name: 'public.study_rooms', count: studyRoomsCount },
-    { name: 'public.summaries', count: summariesCount }
+    { name: 'public.quiz_data (submissions, selected period)', count: quizPeriodCount },
+    { name: 'public.Notifications (student alerts, all-time)', count: notifCount },
+    { name: 'public.chameleons (user profiles, all-time)', count: totalDbUsersCount },
+    { name: 'public.quiz_department (published quizzes)', count: quizCatalog.length },
+    { name: 'public.study_room_members (approved memberships)', count: studyRoomMembershipsCount },
+    { name: 'public.reports (support tickets, all-time)', count: allReports.length },
+    { name: 'public.admin_audit_logs (all-time)', count: auditCount },
+    { name: 'public.study_rooms (all-time)', count: studyRoomsCount },
+    { name: 'public.summaries (all-time)', count: summariesCount }
   ]
+  const totalCatalogRows = tablesBreakdown.reduce((sum, table) => sum + table.count, 0)
 
   // 8. Vercel & Edge Infrastructure Metrics
   const estimatedEdgeRequests = Math.round(totalUsersToDate * 12 * Math.min(durationDays, 365) + totalAttemptsInPeriod + totalAiQueries * 2)
   const serverlessInvocations = Math.round(estimatedEdgeRequests * 0.35)
   const bandwidthUsedGb = Math.round(((estimatedEdgeRequests * 42) / (1024 * 1024)) * 100) / 100 + 1.25
+
+  const insights = computeExecutiveInsights({
+    totalUsers: totalUsersToDate,
+    activeSolvers: activeSolversCount,
+    totalAttempts: totalAttemptsInPeriod,
+    totalQuizzes: quizCatalog.length,
+    totalQuestions: totalQuestionsInBank,
+    topTenAttempts: topAttemptedQuizzes.reduce((sum, q) => sum + q.attempts, 0),
+    goodOrMasteryAttempts: scoreBucketsCount['70 - 84%'] + scoreBucketsCount['85 - 100%'],
+    completionRate,
+    dailyAttempts: dailyActivity.map((day) => day.attempts),
+    durationDays,
+    quizzesByLevel,
+    topSpecialization: bySpecialization[0] || null,
+    studyRooms: studyRoomsCount,
+    studyMembers: studyRoomMembersCount,
+    averageCoinsPerUser,
+    upperCoinTierUsers: coinsTopDistribution
+      .filter((bracket) => bracket.bracket.startsWith('2,001') || bracket.bracket.startsWith('10,001'))
+      .reduce((sum, bracket) => sum + bracket.usersCount, 0),
+    notifications: notifCount,
+    activeAiUsers,
+    totalAiTokens: totalTokens,
+    totalReports,
+  })
 
   return {
     success: true,
@@ -2116,7 +2187,8 @@ export async function getPlatformExecutiveReportData(params: {
         generatedAt: new Date().toISOString(),
         generatedBy: session.username || 'Super Admin',
         previousFromDate,
-        previousToDate
+        previousToDate,
+        endDateCapped
       },
       users: {
         totalUsersToDate,
@@ -2146,7 +2218,7 @@ export async function getPlatformExecutiveReportData(params: {
           priorPeriodAttempts,
           attemptGrowthRate,
           averageScoreInPeriod,
-          priorAverageScore: 72.4,
+          priorAverageScore,
           passRate,
           excellenceRate,
           completionRate,
@@ -2168,9 +2240,8 @@ export async function getPlatformExecutiveReportData(params: {
         estimatedPromptTokens,
         estimatedCompletionTokens,
         totalTokens,
-        averageResponseTimeMs: 480,
-        popularSubjects,
-        estimatedCostSaved
+        mostPracticedLectures,
+        modeledTokenCostUsd
       },
       reportsAndSupport: {
         totalReports,
@@ -2189,26 +2260,22 @@ export async function getPlatformExecutiveReportData(params: {
         summariesCount,
         studyRoomsCount,
         studyRoomMembersCount,
+        studyRoomMembershipsCount,
+        studyRoomPendingCount,
         studyRoomMessagesCount,
         totalCoinsInEconomy
       },
+      insights,
       infrastructure: {
         supabase: {
-          totalDatabaseRows: realDbRows,
-          estimatedDbSizeMb: realDbSizeMb,
+          totalCatalogRows,
           authIdentitiesCount: totalUsersToDate,
-          avgQueryLatencyMs: 38,
-          connectionPoolStatus: 'Optimal (Healthy)',
-          storageObjectsCount: summariesCount + 45,
           tablesBreakdown
         },
         vercel: {
           estimatedEdgeRequests,
           serverlessInvocations,
-          bandwidthUsedGb,
-          cacheHitRatio: 95.8,
-          deploymentStatus: 'Production (Ready)',
-          systemHealth: '100% Uptime'
+          bandwidthUsedGb
         }
       }
     }
