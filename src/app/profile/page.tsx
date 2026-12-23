@@ -1169,6 +1169,25 @@ export default function ProfilePage() {
     setLoadingReports(true)
     try {
       const reports = await getUserReports(id)
+      if (!Array.isArray(reports)) {
+        // A tab opened before a deployment can call a Server Action ID that
+        // no longer exists; Next resolves it as undefined instead of
+        // throwing. Reload once to pick up the fresh bundle rather than
+        // crashing on userReports.filter, and never loop.
+        let alreadyReloaded = true
+        try {
+          const lastReload = Number(sessionStorage.getItem('chameleon-stale-bundle-reload') || 0)
+          alreadyReloaded = Date.now() - lastReload < 10 * 60 * 1000
+          if (!alreadyReloaded) sessionStorage.setItem('chameleon-stale-bundle-reload', String(Date.now()))
+        } catch { /* storage unavailable: fall through to empty state */ }
+        if (!alreadyReloaded) {
+          window.location.reload()
+          return
+        }
+        setUserReports([])
+        setReportsFetched(true)
+        return
+      }
       setUserReports(reports)
       setReportsFetched(true)
     } catch (err) {
