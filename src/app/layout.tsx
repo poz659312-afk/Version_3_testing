@@ -86,7 +86,16 @@ export const metadata: Metadata = {
   description:
     "Master your future skills with Chameleon, the ultimate platform for learning and growth With a focus on technology, design, and innovation.",
   icons: {
-    icon: [{ url: "/images/1212.jpg", sizes: "any" }],
+    icon: [
+      {
+        url: "/images/chameleon-icon-rounded.svg",
+        type: "image/svg+xml",
+        sizes: "any",
+      },
+    ],
+    shortcut: "/images/chameleon-icon-rounded.svg",
+    // iOS applies its own corner mask to apple-touch icons and does not
+    // use SVG there, so keep the square raster for that slot.
     apple: "/images/1212.jpg",
   },
   other: {

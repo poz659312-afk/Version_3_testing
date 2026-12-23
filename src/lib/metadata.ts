@@ -7,7 +7,8 @@ export const siteConfig = {
   description: "Master your future skills with Chameleon, the ultimate platform for learning and growth with a focus on technology, design, and innovation.",
   url: "https://chameleon-app.com", // Replace with your actual domain
   ogImage: "/images/1212.jpg", // Using your existing image as OG image
-  icon: "/images/1212-removebg-preview.png",
+  icon: "/images/chameleon-icon-rounded.svg",
+  appleIcon: "/images/1212.jpg",
   creator: "Chameleon Team",
   keywords: [
     "learning platform",
@@ -65,7 +66,7 @@ export function generateMetadata({
     icons: {
       icon: siteConfig.icon,
       shortcut: siteConfig.icon,
-      apple: siteConfig.icon,
+      apple: siteConfig.appleIcon,
     },
 
     // Open Graph
