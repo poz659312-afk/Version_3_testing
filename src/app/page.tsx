@@ -44,6 +44,7 @@ import { Pacifico } from "next/font/google";
 import { GraduatesExperience } from "@/components/graduates/GraduatesExperience"
 import ChameleonIntroWrapper from "@/components/ChameleonIntroWrapper"
 import IdeAnnouncement from "@/components/IdeAnnouncement"
+import Recap2026Entry from "@/components/recap-2026-entry"
 
 const pacifico = Pacifico({
   subsets: ["latin"],
@@ -74,6 +75,7 @@ export default function HomePage() {
     return (
       <div className="min-h-screen bg-background text-foreground selection:bg-primary/20">
         <GraduatesExperience user={user} />
+        <Recap2026Entry />
 
         {/* Chameleon Community Arabic Donation / Support Banner */}
         <section className="w-full py-6 relative z-20">
@@ -287,6 +289,7 @@ export default function HomePage() {
 
         {/* Chameleon IDE Announcement */}
         <IdeAnnouncement />
+        {user ? <Recap2026Entry /> : null}
 
         {/* New Creative: Future Vision Section */}
         <section className="w-full py-24 md:py-40 bg-background dark:bg-black relative overflow-hidden transition-colors duration-500">

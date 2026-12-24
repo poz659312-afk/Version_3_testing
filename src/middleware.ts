@@ -62,7 +62,7 @@ export async function middleware(request: NextRequest) {
     }
   }
 
-  const PROTECTED_PREFIXES = ['/profile', '/admin', '/study-spaces', '/drive', '/store', '/quiz', '/settings', '/dashboard', '/ide']
+  const PROTECTED_PREFIXES = ['/profile', '/admin', '/study-spaces', '/drive', '/store', '/quiz', '/settings', '/dashboard', '/ide', '/recap']
   const isProtectedRoute = PROTECTED_PREFIXES.some(prefix => pathname.startsWith(prefix))
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL

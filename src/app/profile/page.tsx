@@ -36,6 +36,7 @@ import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 import { getInventoryItemMeta } from "@/lib/store-catalog"
 import AnalyticsPrivacyControl from "@/components/AnalyticsPrivacyControl"
+import Recap2026Entry from "@/components/recap-2026-entry"
 
 
 
@@ -1835,6 +1836,8 @@ export default function ProfilePage() {
                   </Button>
                 </div>
               </div>
+
+              <Recap2026Entry compact />
 
               {/* Achievements Showcase */}
               <motion.div
