@@ -312,6 +312,8 @@ export default function CreateAnnouncementPanel() {
           <div className="space-y-2">
             <Label htmlFor="announcement-title">Title</Label>
             <Input
+              dir="auto"
+              className="text-start [unicode-bidi:plaintext]"
               id="announcement-title"
               value={title}
               onChange={(event) => setTitle(event.target.value)}
@@ -338,6 +340,8 @@ export default function CreateAnnouncementPanel() {
             <span className="text-xs text-muted-foreground">{message.length}/2000</span>
           </div>
           <Textarea
+            dir="auto"
+            className="text-start [unicode-bidi:plaintext]"
             id="announcement-message"
             value={message}
             onChange={(event) => setMessage(event.target.value)}
@@ -350,6 +354,8 @@ export default function CreateAnnouncementPanel() {
         <div className="space-y-2">
           <Label htmlFor="announcement-link">Optional https link</Label>
           <Input
+            dir="ltr"
+            className="text-left"
             id="announcement-link"
             value={link}
             onChange={(event) => setLink(event.target.value)}
@@ -400,8 +406,8 @@ export default function CreateAnnouncementPanel() {
             </DialogDescription>
           </DialogHeader>
           <div className="rounded-2xl border border-amber-400/20 bg-muted/30 p-4">
-            <p className="font-bold">{title}</p>
-            <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-muted-foreground">{message}</p>
+            <p dir="auto" className="font-bold text-start [unicode-bidi:plaintext]">{title}</p>
+            <p dir="auto" className="mt-2 whitespace-pre-wrap text-start text-sm leading-6 text-muted-foreground [unicode-bidi:plaintext]">{message}</p>
             {link.trim() && <p className="mt-2 break-all text-sm text-amber-600 dark:text-amber-300">{link.trim()}</p>}
           </div>
           <DialogFooter>

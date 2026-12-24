@@ -24,7 +24,8 @@ const renderMessageWithLinks = (text: string) => {
           href={part} 
           target="_blank" 
           rel="noopener noreferrer" 
-          className="text-primary hover:underline relative z-20"
+          dir="ltr"
+          className="break-all text-primary hover:underline relative z-20 [unicode-bidi:isolate]"
           onClick={(e) => e.stopPropagation()}
         >
           {part}
@@ -244,22 +245,22 @@ export function NotificationDropdown({ isOpen, onClose }: NotificationDropdownPr
                             <div className="relative">
                               {config.icon}
                               {isUnread && (
-                                <div className="absolute -top-1 -right-1 w-3 h-3 bg-primary rounded-full border-2 border-background animate-pulse" />
+                                <div className="absolute -top-1 -end-1 w-3 h-3 bg-primary rounded-full border-2 border-background animate-pulse" />
                               )}
                             </div>
                           </div>
 
                           <div className="flex-1 min-w-0 py-0.5">
                             <div className="flex justify-between items-start mb-1.5">
-                              <h4 className={`text-base font-bold truncate tracking-tight ${isUnread ? 'text-primary' : 'text-foreground'}`}>
+                              <h4 dir="auto" className={`text-base font-bold truncate tracking-tight text-start [unicode-bidi:plaintext] ${isUnread ? 'text-primary' : 'text-foreground'}`}>
                                 {notification.title || 'System Protocol'}
                               </h4>
-                              <span className="text-[10px] font-bold text-muted-foreground/50 uppercase tracking-widest ml-3 mt-1 shrink-0">
+                              <span className="text-[10px] font-bold text-muted-foreground/50 uppercase tracking-widest ms-3 mt-1 shrink-0">
                                 {formatTime(notification.created_at)}
                               </span>
                             </div>
                             
-                            <p className={`text-sm leading-relaxed mb-4 ${isUnread ? 'text-foreground/90' : 'text-muted-foreground'}`}>
+                            <p dir="auto" className={`text-sm leading-relaxed mb-4 text-start [unicode-bidi:plaintext] ${isUnread ? 'text-foreground/90' : 'text-muted-foreground'}`}>
                               {renderMessageWithLinks(notification.message_content || '')}
                             </p>
 

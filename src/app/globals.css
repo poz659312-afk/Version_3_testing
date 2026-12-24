@@ -605,6 +605,32 @@ body::-webkit-scrollbar {
   background: rgba(255, 255, 255, 0.5);
 }
 
+/* Announcement popup body: thin brand scrollbar (visible so long
+   announcements read as scrollable; sits on the inline-end side in RTL) */
+.announcement-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(251, 191, 36, 0.45) rgba(255, 255, 255, 0.06);
+  scrollbar-gutter: stable;
+}
+
+.announcement-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.announcement-scroll::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 9999px;
+}
+
+.announcement-scroll::-webkit-scrollbar-thumb {
+  background: rgba(251, 191, 36, 0.45);
+  border-radius: 9999px;
+}
+
+.announcement-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(251, 191, 36, 0.7);
+}
+
 /* Hide scrollbars completely on Marline (Clean Google Gemini look) without global * selector */
 .marline-scroll,
 .marline-no-scrollbar,
