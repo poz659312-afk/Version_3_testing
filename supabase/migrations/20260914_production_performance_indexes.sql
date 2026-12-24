@@ -16,8 +16,8 @@ ON public."Notifications" (auth_id, is_read);
 
 -- 2. Quiz Data performance indexes
 -- Accelerates student profile stats, leaderboards, and subject performance lookups
-CREATE INDEX IF NOT EXISTS idx_quiz_data_auth_id_created_at 
-ON public.quiz_data (auth_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_quiz_data_auth_id_solved_at
+ON public.quiz_data (auth_id, solved_at DESC);
 
 CREATE INDEX IF NOT EXISTS idx_quiz_data_quiz_id 
 ON public.quiz_data (quiz_id);

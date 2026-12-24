@@ -1,6 +1,7 @@
 'use server'
 
 import { createServerClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { getServerStudentSession } from '@/lib/auth-server'
 import { revalidatePath } from 'next/cache'
 import { resolveDepartmentKey } from '@/lib/department-data-accessor'
@@ -201,7 +202,7 @@ export async function getRoomDetails(roomId: string) {
     if (memberIds.length > 0 && quizCodes.length > 0) {
       const { data: quizAttempts } = await supabase
         .from('quiz_data')
-        .select('auth_id, quiz_id, score, duration_selected, created_at')
+        .select('auth_id, quiz_id, score, duration_selected, solved_at')
         .in('auth_id', memberIds)
         .in('quiz_id', quizCodes)
 
@@ -211,7 +212,7 @@ export async function getRoomDetails(roomId: string) {
         const userBestScore = new Map<string, any>()
         quizAttempts?.forEach((attempt: any) => {
           if (attempt.quiz_id === challenge.quiz_code) {
-            const attemptTime = new Date(attempt.created_at || 0).getTime()
+            const attemptTime = new Date(attempt.solved_at || 0).getTime()
             if (attemptTime >= challengeCreated) {
               const existing = userBestScore.get(attempt.auth_id)
               if (!existing || attempt.score > existing.score) {
@@ -231,7 +232,7 @@ export async function getRoomDetails(roomId: string) {
               specialization: userMeta?.specialization || '',
               score: attempt.score,
               duration: attempt.duration_selected || '',
-              completedAt: attempt.created_at
+              completedAt: attempt.solved_at
             }
           })
           .sort((a, b) => b.score - a.score)
@@ -605,7 +606,15 @@ export async function sendRoomMessage(roomId: string, content: string, isQuestio
         seen: 'false'
       }))
 
-      await supabase.from('Notifications').insert(notificationsToInsert)
+      // Notifications for other members must be inserted server-side:
+      // the regular client is subject to RLS and cannot create rows for
+      // another user. Authorization was already checked above.
+      const { error: notificationError } = await createAdminClient()
+        .from('Notifications')
+        .insert(notificationsToInsert)
+      if (notificationError) {
+        console.error('Failed to insert mention notifications:', notificationError)
+      }
     }
   }
 
@@ -732,8 +741,10 @@ export async function approveMember(roomId: string, userId: string) {
 
     const roomName = roomData?.name || 'مساحة الدراسة'
 
-    // Send notification to the approved member
-    await supabase.from('Notifications').insert({
+    // Send notification to the approved member. Use the admin client
+    // because RLS prevents the approver's regular client from creating
+    // a notification row for another user; authorization was checked above.
+    const { error: notificationError } = await createAdminClient().from('Notifications').insert({
       auth_id: userId,
       title: 'تم قبول انضمامك 🎉',
       message_content: `تمت الموافقة على طلب انضمامك إلى مساحة الدراسة "${roomName}". يمكنك الآن الدخول والمشاركة!`,
@@ -741,6 +752,9 @@ export async function approveMember(roomId: string, userId: string) {
       provider: 'system',
       seen: 'false'
     })
+    if (notificationError) {
+      console.error('Failed to insert study space approval notification:', notificationError)
+    }
 
     revalidatePath(`/study-spaces/${roomId}`)
     return { success: true }
@@ -1746,7 +1760,7 @@ export async function getRoomChallenges(roomId: string) {
     if (memberIds.length > 0 && quizCodes.length > 0) {
       const { data: quizAttempts } = await supabase
         .from('quiz_data')
-        .select('auth_id, quiz_id, score, duration_selected, created_at')
+        .select('auth_id, quiz_id, score, duration_selected, solved_at')
         .in('auth_id', memberIds)
         .in('quiz_id', quizCodes)
 
@@ -1757,7 +1771,7 @@ export async function getRoomChallenges(roomId: string) {
         const userBestScore = new Map<string, any>()
         quizAttempts?.forEach((attempt: any) => {
           if (attempt.quiz_id === challenge.quiz_code) {
-            const attemptTime = new Date(attempt.created_at || 0).getTime()
+            const attemptTime = new Date(attempt.solved_at || 0).getTime()
             if (attemptTime >= challengeCreated) {
               const existing = userBestScore.get(attempt.auth_id)
               if (!existing || attempt.score > existing.score) {
@@ -1777,7 +1791,7 @@ export async function getRoomChallenges(roomId: string) {
               specialization: userMeta?.specialization || '',
               score: attempt.score,
               duration: attempt.duration_selected || '',
-              completedAt: attempt.created_at
+              completedAt: attempt.solved_at
             }
           })
           .sort((a, b) => b.score - a.score)
