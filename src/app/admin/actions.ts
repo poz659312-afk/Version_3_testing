@@ -4,8 +4,8 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { getServerStudentSession } from '@/lib/auth-server'
 import { syncUserFolderAccess, getMatchingRules } from '@/lib/drive-sharing'
 import { revalidatePath } from 'next/cache'
-import { departmentData } from '@/lib/department-data'
 import { getQuizSubjectCandidates } from '@/lib/quiz-mapping'
+import { resolveQuizSubject } from '@/lib/quiz-subject-options'
 import bcrypt from 'bcryptjs'
 import { computeExecutiveInsights, growthRateOrNull, type ExecutiveInsights } from '@/lib/executive-report-insights'
 
@@ -696,6 +696,14 @@ export async function verifyQuizWithAI(params: {
 
   const { departmentSlug, levelNum, subjectId, quizName, quizJsonStr } = params
 
+  const resolvedSubject = resolveQuizSubject(departmentSlug, levelNum, subjectId)
+  if (!resolvedSubject) {
+    return {
+      success: false,
+      error: `Subject ID '${subjectId}' not found under department '${departmentSlug}' at level ${levelNum}.`
+    }
+  }
+
   // 1. Try parsing JSON locally first
   let parsedJson: any[]
   try {
@@ -875,21 +883,9 @@ export async function verifyQuizWithAI(params: {
     console.error('AI quiz check error:', err)
   }
 
-  // 4. Resolve Term from departmentData
-  const dept = departmentData[departmentSlug]
-  const level = dept?.levels[levelNum]
-  let term = ''
-  if (level) {
-    if (level.subjects.term1.some(s => s.id === subjectId)) term = 'term1'
-    else if (level.subjects.term2.some(s => s.id === subjectId)) term = 'term2'
-  }
-
-  if (!term) {
-    return { success: false, error: `Subject ID '${subjectId}' not found under department '${departmentSlug}' at level ${levelNum}.` }
-  }
-
-  const subjectObj = level ? [...level.subjects.term1, ...level.subjects.term2].find(s => s.id === subjectId) : null
-  const candidateIds = getQuizSubjectCandidates(subjectId, subjectObj?.name)
+  // 4. Use the core/elective subject resolution validated above.
+  const term = resolvedSubject.term
+  const candidateIds = getQuizSubjectCandidates(subjectId, resolvedSubject.subject.name)
 
   // 5. Generate Code: check last quiz code and add +1 across all shared departments
   const { data: dbQuizzes } = await supabase
@@ -903,9 +899,8 @@ export async function verifyQuizWithAI(params: {
     lastCode = getMaxQuizCode(codes)
   }
 
-  if (!lastCode && level) {
-    const subjectObj = [...level.subjects.term1, ...level.subjects.term2].find(s => s.id === subjectId)
-    const staticQuizzes = subjectObj?.materials?.quizzes || []
+  if (!lastCode) {
+    const staticQuizzes = resolvedSubject.subject.materials?.quizzes || []
     if (staticQuizzes.length > 0) {
       const codes = staticQuizzes.map(q => q.code).filter(Boolean)
       lastCode = getMaxQuizCode(codes)
@@ -955,6 +950,30 @@ export async function insertQuizToDb(params: {
 }) {
   const admin = await checkSuperAdmin()
   const supabase = createAdminClient()
+
+  const resolvedSubject = resolveQuizSubject(
+    params.departmentSlug,
+    params.levelNum,
+    params.subjectId
+  )
+  if (!resolvedSubject) {
+    return {
+      success: false,
+      error: `Subject ID '${params.subjectId}' not found under department '${params.departmentSlug}' at level ${params.levelNum}.`
+    }
+  }
+  if (params.term !== resolvedSubject.term) {
+    return {
+      success: false,
+      error: `Term '${params.term}' does not match subject '${params.subjectId}' (expected '${resolvedSubject.term}').`
+    }
+  }
+  if (params.duration !== 'OP') {
+    return { success: false, error: `Quiz duration must be 'OP'.` }
+  }
+  if (!Array.isArray(params.questions) || params.questionsCount !== params.questions.length) {
+    return { success: false, error: 'Questions count does not match the submitted questions.' }
+  }
 
   // Verify unique code
   const { data: existing } = await supabase
