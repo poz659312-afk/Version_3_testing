@@ -420,6 +420,8 @@ export default function AdminDashboardClient({
   const [parsedQuestions, setParsedQuestions] = useState<any[] | null>(null)
   const [isVerifyingQuiz, setIsVerifyingQuiz] = useState<boolean>(false)
   const [isUploadingQuiz, setIsUploadingQuiz] = useState<boolean>(false)
+  const [replaceExistingQuiz, setReplaceExistingQuiz] = useState<boolean>(false)
+  const [showReplaceQuizConfirm, setShowReplaceQuizConfirm] = useState<boolean>(false)
   const [verificationResult, setVerificationResult] = useState<{
     success: boolean
     error?: string
@@ -459,6 +461,15 @@ export default function AdminDashboardClient({
     textareaRef.current.focus()
   }
 
+  const invalidateQuizVerification = (preserveCode = replaceExistingQuiz) => {
+    setVerificationResult(null)
+    setParsedQuestions(null)
+    setQuestionsCount(0)
+    setQuizTerm('')
+    setShowReplaceQuizConfirm(false)
+    if (!preserveCode) setQuizCode('')
+  }
+
   const handleQuizFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
@@ -467,7 +478,7 @@ export default function AdminDashboardClient({
       const text = event.target?.result
       if (typeof text === 'string') {
         setQuizJsonStr(text)
-        setVerificationResult(null)
+        invalidateQuizVerification()
       }
     }
     reader.readAsText(file)
@@ -476,6 +487,10 @@ export default function AdminDashboardClient({
   const handleQuizVerify = async () => {
     if (!quizDept || !quizLevel || !quizSubject || !quizName || !quizJsonStr.trim()) {
       toast.error('Please fill in all quiz metadata fields and paste questions JSON.')
+      return
+    }
+    if (replaceExistingQuiz && !quizCode.trim()) {
+      toast.error('Enter the existing quiz code before verifying replacement questions.')
       return
     }
     setIsVerifyingQuiz(true)
@@ -493,13 +508,15 @@ export default function AdminDashboardClient({
           success: true,
           validationErrors: res.validationErrors
         })
-        setQuizCode(res.generatedCode || '')
+        // Replacement must keep the admin-entered existing code; verification
+        // otherwise generates the next code for a brand-new quiz.
+        setQuizCode(replaceExistingQuiz ? quizCode.trim() : (res.generatedCode || ''))
         setQuizTerm(res.term || '')
         setQuestionsCount(res.questionsCount || 0)
         setParsedQuestions(res.parsedQuestions || null)
         const warnings = res.validationErrors?.filter(e => !e.critical) || []
         if (warnings.length > 0) {
-          toast.warning(`Quiz verified with ${warnings.length} logic warnings. Review them before uploading.`)
+          toast.warning(`Quiz verified with ${warnings.length} logic warnings. Review them before ${replaceExistingQuiz ? 'replacing' : 'uploading'}.`)
         } else {
           toast.success('Quiz JSON and schema verified successfully!')
         }
@@ -520,30 +537,45 @@ export default function AdminDashboardClient({
 
   const handleQuizUpload = async () => {
     if (!quizCode.trim()) {
-      toast.error('Quiz code is required. Please enter or generate it.')
+      toast.error(replaceExistingQuiz
+        ? 'Existing quiz code is required for replacement.'
+        : 'Quiz code is required. Please enter or generate it.')
       return
     }
-    if (!parsedQuestions) {
+    if (!parsedQuestions || !verificationResult?.success) {
       toast.error('Please verify the quiz JSON first.')
       return
     }
+    if (replaceExistingQuiz) {
+      setShowReplaceQuizConfirm(true)
+      return
+    }
+    await submitQuizUpload()
+  }
+
+  const submitQuizUpload = async () => {
+    if (!parsedQuestions) return
     setIsUploadingQuiz(true)
     try {
       const res = await insertQuizToDb({
-        code: quizCode,
-        name: quizName,
+        code: quizCode.trim(),
+        name: quizName.trim(),
         duration: 'OP',
         questionsCount,
         questions: parsedQuestions,
         departmentSlug: quizDept,
         levelNum: Number(quizLevel),
         subjectId: quizSubject,
-        term: quizTerm
+        term: quizTerm,
+        replaceExisting: replaceExistingQuiz
       })
 
       if (res.success) {
-        toast.success('Quiz uploaded to database successfully!')
-        // Reset form
+        toast.success(replaceExistingQuiz
+          ? `Questions replaced for ${quizCode.trim()} successfully!`
+          : 'Quiz uploaded to database successfully!')
+        // Reset quiz-specific fields and always leave replacement mode, so
+        // the next write is a normal create unless explicitly opted in again.
         setQuizName('')
         setQuizJsonStr('')
         setQuizCode('')
@@ -551,11 +583,17 @@ export default function AdminDashboardClient({
         setQuestionsCount(0)
         setParsedQuestions(null)
         setVerificationResult(null)
+        setReplaceExistingQuiz(false)
+        setShowReplaceQuizConfirm(false)
       } else {
-        toast.error(res.error || 'Failed to upload quiz.')
+        toast.error(res.error || (replaceExistingQuiz
+          ? 'Failed to replace quiz questions.'
+          : 'Failed to upload quiz.'))
       }
     } catch (err: any) {
-      toast.error(err.message || 'Failed to upload quiz due to an error.')
+      toast.error(err.message || (replaceExistingQuiz
+        ? 'Failed to replace quiz questions due to an error.'
+        : 'Failed to upload quiz due to an error.'))
     } finally {
       setIsUploadingQuiz(false)
     }
@@ -2463,7 +2501,7 @@ export default function AdminDashboardClient({
                     <Select value={quizDept} onValueChange={(val) => {
                       setQuizDept(val)
                       setQuizSubject('')
-                      setVerificationResult(null)
+                      invalidateQuizVerification()
                     }}>
                       <SelectTrigger className="bg-muted/10 border-border">
                         <SelectValue placeholder="Select Department" />
@@ -2484,7 +2522,7 @@ export default function AdminDashboardClient({
                     <Select value={quizLevel} onValueChange={(val) => {
                       setQuizLevel(val)
                       setQuizSubject('')
-                      setVerificationResult(null)
+                      invalidateQuizVerification()
                     }}>
                       <SelectTrigger className="bg-muted/10 border-border">
                         <SelectValue placeholder="Select Level" />
@@ -2506,7 +2544,7 @@ export default function AdminDashboardClient({
                       value={quizSubject} 
                       onValueChange={(val) => {
                         setQuizSubject(val)
-                        setVerificationResult(null)
+                        invalidateQuizVerification()
                       }}
                       disabled={!quizDept || !quizLevel}
                     >
@@ -2531,10 +2569,54 @@ export default function AdminDashboardClient({
                       value={quizName}
                       onChange={(e) => {
                         setQuizName(e.target.value)
-                        setVerificationResult(null)
+                        invalidateQuizVerification()
                       }}
                       className="bg-muted/10 border-border text-sm"
                     />
+                  </div>
+
+                  {/* Replacement Mode */}
+                  <div className={`space-y-3 rounded-xl border p-3 ${replaceExistingQuiz ? 'border-amber-500/40 bg-amber-500/5' : 'border-border bg-muted/10'}`}>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="space-y-1">
+                        <label htmlFor="replace-existing-quiz" className="text-xs font-semibold text-foreground">
+                          Replace existing quiz questions
+                        </label>
+                        <p className="text-[11px] leading-relaxed text-muted-foreground">
+                          Off creates a new quiz. On replaces only the questions of an existing code after verification and confirmation.
+                        </p>
+                      </div>
+                      <Switch
+                        id="replace-existing-quiz"
+                        checked={replaceExistingQuiz}
+                        onCheckedChange={(checked) => {
+                          setReplaceExistingQuiz(checked)
+                          // A generated create-mode code must never become a
+                          // replacement target by accident.
+                          setQuizCode('')
+                          invalidateQuizVerification(false)
+                        }}
+                      />
+                    </div>
+                    {replaceExistingQuiz && (
+                      <div className="space-y-1.5">
+                        <label className="text-[10px] font-bold text-amber-500 uppercase tracking-wider">
+                          Existing Quiz Code
+                        </label>
+                        <Input
+                          value={quizCode}
+                          onChange={(e) => {
+                            setQuizCode(e.target.value)
+                            if (verificationResult) invalidateQuizVerification(true)
+                          }}
+                          placeholder="e.g. BDA_001"
+                          className="bg-background/80 border-amber-500/30 text-sm h-9"
+                        />
+                        <p className="text-[11px] text-muted-foreground">
+                          Name, department, level, subject, and term must exactly match this quiz.
+                        </p>
+                      </div>
+                    )}
                   </div>
 
                 </CardContent>
@@ -2599,7 +2681,7 @@ export default function AdminDashboardClient({
                         value={quizJsonStr}
                         onChange={(e) => {
                           setQuizJsonStr(e.target.value)
-                          setVerificationResult(null)
+                          invalidateQuizVerification()
                         }}
                         onScroll={handleScroll}
                         className="flex-grow bg-transparent text-neutral-200 font-mono text-xs pt-4 pl-2 outline-none border-0 focus:ring-0 focus:outline-none resize-none overflow-y-auto"
@@ -2612,7 +2694,7 @@ export default function AdminDashboardClient({
 
                     <Button
                       onClick={handleQuizVerify}
-                      disabled={isVerifyingQuiz || !quizJsonStr.trim() || !quizName}
+                      disabled={isVerifyingQuiz || !quizJsonStr.trim() || !quizName || (replaceExistingQuiz && !quizCode.trim())}
                       className="w-full bg-gradient-to-r from-primary to-secondary text-primary-foreground font-semibold py-2.5 rounded-xl border-0 shadow-lg hover:brightness-110 active:scale-95 transition-all"
                     >
                       {isVerifyingQuiz ? (
@@ -2733,10 +2815,13 @@ export default function AdminDashboardClient({
                       {verificationResult.success && (
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-muted/20 border border-border/80 p-4 rounded-xl">
                           <div className="space-y-1.5">
-                            <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Quiz Code (Editable)</label>
+                            <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">{replaceExistingQuiz ? 'Existing Quiz Code' : 'Quiz Code (Editable)'}</label>
                             <Input
                               value={quizCode}
-                              onChange={(e) => setQuizCode(e.target.value)}
+                              onChange={(e) => {
+                                setQuizCode(e.target.value)
+                                if (replaceExistingQuiz) invalidateQuizVerification(true)
+                              }}
                               placeholder="e.g. CS_001"
                               className="bg-background/80 border-border text-sm h-9"
                             />
@@ -2776,17 +2861,17 @@ export default function AdminDashboardClient({
                         <Button
                           onClick={handleQuizUpload}
                           disabled={isUploadingQuiz || !quizCode.trim()}
-                          className="w-full bg-green-600 hover:bg-green-500 text-white font-semibold py-2.5 rounded-xl border-0 shadow-lg active:scale-95 transition-all"
+                          className={`w-full text-white font-semibold py-2.5 rounded-xl border-0 shadow-lg active:scale-95 transition-all ${replaceExistingQuiz ? 'bg-amber-600 hover:bg-amber-500' : 'bg-green-600 hover:bg-green-500'}`}
                         >
                           {isUploadingQuiz ? (
                             <>
                               <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                              Uploading Quiz to Database...
+                              {replaceExistingQuiz ? 'Replacing Quiz Questions...' : 'Uploading Quiz to Database...'}
                             </>
                           ) : (
                             <>
                               <CheckCircle className="w-4 h-4 mr-2" />
-                              Upload Quiz to Database
+                              {replaceExistingQuiz ? 'Replace Quiz Questions' : 'Upload Quiz to Database'}
                             </>
                           )}
                         </Button>
@@ -2799,6 +2884,50 @@ export default function AdminDashboardClient({
               </div>
 
             </div>
+
+            <Dialog open={showReplaceQuizConfirm} onOpenChange={(open) => {
+              if (!isUploadingQuiz) setShowReplaceQuizConfirm(open)
+            }}>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle className="flex items-center gap-2">
+                    <AlertTriangle className="w-5 h-5 text-amber-500" />
+                    Replace quiz questions?
+                  </DialogTitle>
+                  <DialogDescription>
+                    This will replace the current questions for the quiz below. Its code, name, subject metadata, and existing attempts will be preserved.
+                  </DialogDescription>
+                </DialogHeader>
+                <div className="space-y-2 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm">
+                  <div className="flex justify-between gap-4"><span className="text-muted-foreground">Code</span><span className="font-mono font-semibold">{quizCode.trim()}</span></div>
+                  <div className="flex justify-between gap-4"><span className="text-muted-foreground">Name</span><span className="text-right font-medium">{quizName.trim()}</span></div>
+                  <div className="flex justify-between gap-4"><span className="text-muted-foreground">Subject</span><span className="text-right font-medium">{subjectsList.find((option) => option.subject.id === quizSubject)?.displayName || quizSubject}</span></div>
+                  <div className="flex justify-between gap-4"><span className="text-muted-foreground">New questions</span><span className="font-semibold">{questionsCount}</span></div>
+                </div>
+                <DialogFooter>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setShowReplaceQuizConfirm(false)}
+                    disabled={isUploadingQuiz}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={submitQuizUpload}
+                    disabled={isUploadingQuiz}
+                    className="bg-amber-600 text-white hover:bg-amber-500"
+                  >
+                    {isUploadingQuiz ? (
+                      <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Replacing...</>
+                    ) : (
+                      'Confirm Replacement'
+                    )}
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
           </motion.div>
         </TabsContent>
 
