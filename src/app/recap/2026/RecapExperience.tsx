@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { Pacifico } from 'next/font/google'
 import { AnimatePresence, motion, useAnimationControls, useReducedMotion, type Variants } from 'framer-motion'
@@ -9,6 +9,7 @@ import {
   ArrowRight,
   Award,
   CalendarDays,
+  ChevronDown,
   Code2,
   Download,
   Flame,
@@ -23,6 +24,9 @@ import {
   Sparkles,
   Trophy,
   Users,
+  Volume1,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react'
 import type { RecapData } from '@/lib/recap-2026'
@@ -51,7 +55,6 @@ const accentClasses = [
   'text-pink-300', 'text-sky-300', 'text-orange-300', 'text-yellow-300', 'text-amber-300',
 ]
 
-const PauseContext = createContext(false)
 const EASE_OUT = [0.22, 1, 0.36, 1] as const
 
 const sceneVariants: Variants = {
@@ -165,9 +168,16 @@ const recapAnimationCss = `
     from { opacity: 0.55; transform: scale(0.92); }
     to { opacity: 0; transform: scale(1.45); }
   }
-  .recap-paused .recap-reveal,
-  .recap-paused .recap-css-anim {
-    animation-play-state: paused !important;
+  .recap-scroller {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+  .recap-scroller::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
   }
   @media (prefers-reduced-motion: reduce) {
     .recap-reveal,
@@ -196,7 +206,6 @@ function AnimatedNumber({
   delay?: number
 }) {
   const reduceMotion = useReducedMotion()
-  const paused = useContext(PauseContext)
   const [display, setDisplay] = useState(reduceMotion ? value : 0)
   const progressRef = useRef(reduceMotion ? 1 : 0)
 
@@ -206,7 +215,7 @@ function AnimatedNumber({
   }, [reduceMotion, value])
 
   useEffect(() => {
-    if (reduceMotion || paused || progressRef.current >= 1) return
+    if (reduceMotion || progressRef.current >= 1) return
     let frame = 0
     const duration = value >= 10000 ? 1450 : value >= 1000 ? 1250 : 1050
     const started = performance.now() - progressRef.current * duration + (progressRef.current === 0 ? delay : 0)
@@ -219,7 +228,7 @@ function AnimatedNumber({
     }
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [delay, paused, reduceMotion, value])
+  }, [delay, reduceMotion, value])
 
   return (
     <span className="tabular-nums [font-variant-numeric:tabular-nums]">
@@ -274,20 +283,17 @@ function HandwrittenText({
   ariaHidden?: boolean
 }) {
   const reduceMotion = useReducedMotion()
-  const paused = useContext(PauseContext)
   const controls = useAnimationControls()
 
+  // Pausing the story only stops scene autoplay; entrance ink always
+  // settles so a paused scene is never left blank or half-written.
   useEffect(() => {
     if (reduceMotion) {
       controls.set('show')
       return
     }
-    if (paused) {
-      controls.stop()
-      return
-    }
     void controls.start('show')
-  }, [controls, paused, reduceMotion])
+  }, [controls, reduceMotion])
 
   const inkVariants: Variants = {
     hidden: {
@@ -415,22 +421,32 @@ function SceneKicker({
         delay={delay + 0.08}
         duration={0.95}
         underline
-        className={`text-3xl leading-tight sm:text-4xl ${accent}`}
+        className={`text-[1.65rem] leading-tight sm:text-[2rem] ${accent}`}
       />
     </div>
   )
 }
 
-function StatCard({ label, value, detail }: { label: string; value: React.ReactNode; detail?: string }) {
+function StatCard({
+  label,
+  value,
+  detail,
+  compact = false,
+}: {
+  label: string
+  value: React.ReactNode
+  detail?: string
+  compact?: boolean
+}) {
   return (
-    <div className="recap-reveal group relative overflow-hidden rounded-3xl border border-white/15 bg-gradient-to-br from-white/[0.11] to-white/[0.045] p-4 shadow-lg shadow-black/20 backdrop-blur-md transition-[transform,border-color,background-color] duration-300 hover:-translate-y-1 hover:border-white/30 hover:bg-white/[0.12] active:scale-[0.985] sm:p-5">
+    <div className={`recap-reveal group relative overflow-hidden rounded-3xl border border-white/15 bg-gradient-to-br from-white/[0.11] to-white/[0.045] shadow-lg shadow-black/20 backdrop-blur-md transition-[transform,border-color,background-color] duration-300 hover:-translate-y-1 hover:border-white/30 hover:bg-white/[0.12] active:scale-[0.985] ${compact ? 'p-3.5 sm:p-4' : 'p-4 sm:p-5'}`}>
       <span
         aria-hidden="true"
         className="pointer-events-none absolute inset-y-0 left-0 w-1/3 -translate-x-[180%] skew-x-[-18deg] bg-gradient-to-r from-transparent via-white/20 to-transparent transition-transform duration-700 ease-out group-hover:translate-x-[340%]"
       />
-      <p className="relative text-[11px] font-black uppercase tracking-[0.18em] text-white/55">{label}</p>
-      <p className="relative mt-2 text-3xl font-black tracking-tight text-white tabular-nums sm:text-4xl">{value}</p>
-      {detail ? <p className="relative mt-1 text-sm leading-relaxed text-white/65">{detail}</p> : null}
+      <p className={`relative font-black uppercase tracking-[0.18em] text-white/55 ${compact ? 'text-[10px]' : 'text-[11px]'}`}>{label}</p>
+      <p className={`relative font-black tracking-tight text-white tabular-nums ${compact ? 'mt-1 text-2xl sm:text-[1.7rem] sm:leading-8' : 'mt-2 text-3xl sm:text-4xl'}`}>{value}</p>
+      {detail ? <p className={`relative leading-relaxed text-white/65 ${compact ? 'mt-0.5 text-[13px] leading-snug' : 'mt-1 text-sm'}`}>{detail}</p> : null}
     </div>
   )
 }
@@ -684,8 +700,16 @@ export default function RecapExperience({
   const [paused, setPaused] = useState(false)
   const [shareStatus, setShareStatus] = useState('')
   const touchStart = useRef<{ x: number; y: number; time: number } | null>(null)
+  const touchMovedRef = useRef(false)
   const holdTimer = useRef<number | null>(null)
   const holdPausedRef = useRef(false)
+  const audioRef = useRef<HTMLAudioElement | null>(null)
+  const audioFadeRef = useRef<number | null>(null)
+  const audioMutedRef = useRef(false)
+  const [audioState, setAudioState] = useState<'blocked' | 'playing' | 'muted'>('blocked')
+  const scrollRef = useRef<HTMLDivElement | null>(null)
+  const contentRef = useRef<HTMLDivElement | null>(null)
+  const [scrollState, setScrollState] = useState({ overflow: false, atBottom: true })
   const elapsedRef = useRef(0)
   const progressFillRef = useRef<HTMLSpanElement | null>(null)
   const sceneDuration = 8000
@@ -715,6 +739,118 @@ export default function RecapExperience({
     setIndex(Math.max(0, Math.min(initialScene, scenes.length - 1)))
   }, [initialScene, scenes.length])
 
+  const updateScrollState = useCallback(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const overflow = el.scrollHeight > el.clientHeight + 4
+    const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 8
+    setScrollState((prev) =>
+      prev.overflow === overflow && prev.atBottom === atBottom ? prev : { overflow, atBottom },
+    )
+  }, [])
+
+  // Every scene starts at the top; re-measure after the transition settles.
+  useEffect(() => {
+    const el = scrollRef.current
+    if (el) el.scrollTop = 0
+    const frame = requestAnimationFrame(updateScrollState)
+    const timer = window.setTimeout(updateScrollState, 700)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.clearTimeout(timer)
+    }
+  }, [index, updateScrollState])
+
+  useEffect(() => {
+    const scroller = scrollRef.current
+    const content = contentRef.current
+    if (!scroller || !content || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(updateScrollState)
+    observer.observe(scroller)
+    observer.observe(content)
+    return () => observer.disconnect()
+  }, [updateScrollState])
+
+  const fadeAudioTo = useCallback((target: number, duration = 1000, onDone?: () => void) => {
+    const audio = audioRef.current
+    if (!audio) return
+    if (audioFadeRef.current) window.clearInterval(audioFadeRef.current)
+    const startVolume = audio.volume
+    const started = performance.now()
+    audioFadeRef.current = window.setInterval(() => {
+      const progress = Math.min(1, (performance.now() - started) / duration)
+      audio.volume = Math.max(0, Math.min(1, startVolume + (target - startVolume) * progress))
+      if (progress >= 1) {
+        if (audioFadeRef.current) window.clearInterval(audioFadeRef.current)
+        audioFadeRef.current = null
+        onDone?.()
+      }
+    }, 50)
+  }, [])
+
+  const tryPlayAudio = useCallback(async () => {
+    const audio = audioRef.current
+    if (!audio || audioMutedRef.current) return
+    try {
+      await audio.play()
+      setAudioState('playing')
+      fadeAudioTo(0.8, 1400)
+    } catch {
+      // Browsers block unmuted autoplay without a prior interaction. The
+      // first pointer/key/touch anywhere below retries automatically.
+      if (!audioMutedRef.current) setAudioState('blocked')
+    }
+  }, [fadeAudioTo])
+
+  const toggleAudio = useCallback(() => {
+    const audio = audioRef.current
+    if (!audio) return
+    if (audioState === 'playing') {
+      audioMutedRef.current = true
+      setAudioState('muted')
+      fadeAudioTo(0, 350, () => audio.pause())
+    } else {
+      audioMutedRef.current = false
+      void tryPlayAudio()
+    }
+  }, [audioState, fadeAudioTo, tryPlayAudio])
+
+  // Background music starts with the recap. Pausing the story does not
+  // pause the music; the header speaker toggle is the only audio control,
+  // and an explicit mute is respected across scenes and replay.
+  useEffect(() => {
+    const audio = audioRef.current
+    if (!audio) return
+    audio.volume = 0
+    void tryPlayAudio()
+    const unlock = () => {
+      if (!audioMutedRef.current && audio.paused) void tryPlayAudio()
+    }
+    window.addEventListener('pointerdown', unlock)
+    window.addEventListener('keydown', unlock)
+    window.addEventListener('touchstart', unlock, { passive: true })
+    return () => {
+      window.removeEventListener('pointerdown', unlock)
+      window.removeEventListener('keydown', unlock)
+      window.removeEventListener('touchstart', unlock)
+      // Gentle fade-out on close/unmount, then stop. The interval keeps a
+      // reference to the element so playback cannot outlive the recap; a
+      // Strict Mode remount cancels it via the next fade-in.
+      const startVolume = audio.volume
+      const started = performance.now()
+      if (audioFadeRef.current) window.clearInterval(audioFadeRef.current)
+      audioFadeRef.current = window.setInterval(() => {
+        const progress = Math.min(1, (performance.now() - started) / 500)
+        audio.volume = Math.max(0, startVolume * (1 - progress))
+        if (progress >= 1) {
+          if (audioFadeRef.current) window.clearInterval(audioFadeRef.current)
+          audioFadeRef.current = null
+          audio.pause()
+        }
+      }, 50)
+    }
+  }, [tryPlayAudio])
+
   const goTo = useCallback((next: number) => {
     const target = Math.max(0, Math.min(next, scenes.length - 1))
     setDirection(target >= index ? 1 : -1)
@@ -736,11 +872,31 @@ export default function RecapExperience({
         previous()
       } else if (event.key.toLowerCase() === 'p') {
         setPaused((value) => !value)
+      } else if (event.key === 'PageDown' || event.key === 'PageUp') {
+        const el = scrollRef.current
+        if (el && el.scrollHeight > el.clientHeight + 4) {
+          event.preventDefault()
+          setPaused(true)
+          el.scrollBy({
+            top: (event.key === 'PageDown' ? 1 : -1) * el.clientHeight * 0.8,
+            behavior: reduceMotion ? 'auto' : 'smooth',
+          })
+        }
+      } else if (event.key === 'Home' || event.key === 'End') {
+        const el = scrollRef.current
+        if (el && el.scrollHeight > el.clientHeight + 4) {
+          event.preventDefault()
+          setPaused(true)
+          el.scrollTo({
+            top: event.key === 'Home' ? 0 : el.scrollHeight,
+            behavior: reduceMotion ? 'auto' : 'smooth',
+          })
+        }
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [next, previous])
+  }, [next, previous, reduceMotion])
 
   // Progress is written directly to the active segment with rAF. This keeps
   // the story buttery without re-rendering the whole scene ten times a second.
@@ -832,14 +988,14 @@ export default function RecapExperience({
               initial={reduceMotion ? false : { opacity: 0, scale: 0.72, y: 18 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 190, damping: 17, mass: 0.75, delay: 0.05 }}
-              className="relative mb-5 sm:mb-7"
+              className="relative mb-4 sm:mb-5"
             >
               <span aria-hidden="true" className="recap-pulse-ring recap-css-anim absolute inset-0 rounded-full border border-amber-300/60" />
               {data.user.avatarUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={data.user.avatarUrl} alt="" className="relative h-20 w-20 rounded-full border-4 border-amber-300/70 object-cover shadow-[0_0_60px_rgba(250,204,21,0.35)] sm:h-24 sm:w-24" />
+                <img src={data.user.avatarUrl} alt="" className="relative h-16 w-16 rounded-full border-4 border-amber-300/70 object-cover shadow-[0_0_60px_rgba(250,204,21,0.35)] sm:h-20 sm:w-20" />
               ) : (
-                <div className="relative flex h-20 w-20 items-center justify-center rounded-full border border-amber-300/50 bg-amber-300/15 text-4xl font-black text-amber-200 shadow-[0_0_60px_rgba(250,204,21,0.3)] sm:h-24 sm:w-24">
+                <div className="relative flex h-16 w-16 items-center justify-center rounded-full border border-amber-300/50 bg-amber-300/15 text-3xl font-black text-amber-200 shadow-[0_0_60px_rgba(250,204,21,0.3)] sm:h-20 sm:w-20 sm:text-4xl">
                   {data.user.name.slice(0, 1).toUpperCase()}
                 </div>
               )}
@@ -850,17 +1006,17 @@ export default function RecapExperience({
                 delay={0.28}
                 duration={1.15}
                 underline
-                className="text-5xl leading-tight text-amber-300 sm:text-6xl"
+                className="text-4xl leading-tight text-amber-300 sm:text-5xl"
               />
               <Reveal delay={1050}>
-                <p className="mt-3 text-[11px] font-black uppercase tracking-[0.38em] text-white/60">
+                <p className="mt-2 text-[11px] font-black uppercase tracking-[0.38em] text-white/60">
                   Wrapped · 2026
                 </p>
               </Reveal>
             </div>
             <h1
               aria-label={`${data.user.name}, your year in color`}
-              className="mt-5 text-5xl font-black leading-[0.98] tracking-tight text-white sm:text-7xl lg:text-8xl"
+              className="mt-4 text-4xl font-black leading-[0.98] tracking-tight text-white sm:text-6xl lg:text-7xl"
             >
               <Reveal delay={820}>
                 <span aria-hidden="true">{data.user.name},</span>
@@ -878,12 +1034,12 @@ export default function RecapExperience({
               </span>
             </h1>
             <Reveal delay={1850}>
-            <p className="mt-5 max-w-2xl text-lg leading-relaxed text-white/75 sm:mt-7 sm:text-xl">
+            <p className="mt-4 max-w-2xl text-base leading-relaxed text-white/75 sm:mt-5 sm:text-lg">
               You joined on {joinedLabel} and spent <strong className="text-white">{formatNumber(data.user.daysOnChameleon)} days</strong> changing,
               learning, and leaving color behind.
             </p>
             </Reveal>
-            <div className="recap-stagger mt-7 flex flex-wrap justify-center gap-3 text-sm font-bold text-white/85 sm:mt-8" style={{ '--d': '2050ms' } as React.CSSProperties}>
+            <div className="recap-stagger mt-5 flex flex-wrap justify-center gap-3 text-sm font-bold text-white/85 sm:mt-6" style={{ '--d': '2050ms' } as React.CSSProperties}>
               <span className="recap-reveal transition-transform duration-300 hover:-translate-y-0.5 active:scale-95 rounded-full border border-white/20 bg-white/10 px-4 py-2">{data.user.departmentLabel}</span>
               <span className="recap-reveal transition-transform duration-300 hover:-translate-y-0.5 active:scale-95 rounded-full border border-white/20 bg-white/10 px-4 py-2">{data.user.levelLabel}</span>
               {data.user.coins > 0 ? (
@@ -898,23 +1054,23 @@ export default function RecapExperience({
         return (
           <div className="mx-auto w-full max-w-5xl">
             <SceneKicker phrase="Your quiz era" accent={accent} />
-            <h2 className="recap-reveal mt-4 max-w-3xl text-4xl font-black leading-tight text-white sm:text-6xl" style={{ '--d': '300ms' } as React.CSSProperties}>
+            <h2 className="recap-reveal mt-3 max-w-3xl text-4xl font-black leading-[1.08] text-white sm:text-5xl lg:text-[3.3rem]" style={{ '--d': '300ms' } as React.CSSProperties}>
               You faced <span className={accent}><AnimatedNumber value={data.quiz.questionsAttempted} delay={380} /></span> questions.
             </h2>
             <p className="recap-reveal mt-4 max-w-2xl text-lg text-white/70" style={{ '--d': '430ms' } as React.CSSProperties}>
               Across {formatNumber(data.quiz.attempts)} attempts, you estimatedly answered{' '}
               <strong className="text-white">{formatNumber(data.quiz.estimatedCorrect)} correctly</strong>.
             </p>
-            <div className="recap-stagger mt-8 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4" style={{ '--d': '520ms' } as React.CSSProperties}>
+            <div className="recap-stagger mt-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4" style={{ '--d': '520ms' } as React.CSSProperties}>
               <StatCard label="Average" value={`${data.quiz.averageScore}%`} />
               <StatCard label="Best score" value={`${data.quiz.bestScore}%`} />
               <StatCard label="Mastery" value={<AnimatedNumber value={data.quiz.masteryAttempts} />} detail="Scores of 90% or higher" />
               <StatCard label="Unique quizzes" value={<AnimatedNumber value={data.quiz.uniqueQuizzes} />} detail={`${data.quiz.uniqueSubjects} subjects explored`} />
             </div>
             {data.quiz.strongestSubject ? (
-              <div className="recap-reveal mt-5 rounded-3xl border border-cyan-300/25 bg-cyan-300/10 p-5 text-white">
+              <div className="recap-reveal mt-4 rounded-3xl border border-cyan-300/25 bg-cyan-300/10 p-4 text-white">
                 <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-200">Your strongest color</p>
-                <p className="mt-2 text-2xl font-black">{data.quiz.strongestSubject.label}</p>
+                <p className="mt-1 text-xl font-black">{data.quiz.strongestSubject.label}</p>
                 <p className="text-white/70">
                   {data.quiz.strongestSubject.averageScore}% average across {data.quiz.strongestSubject.attempts} attempts
                 </p>
@@ -926,29 +1082,29 @@ export default function RecapExperience({
         return (
           <div className="mx-auto w-full max-w-5xl">
             <SceneKicker phrase="Your rhythm" accent={accent} />
-            <h2 className="mt-3 text-3xl font-black leading-tight text-white sm:mt-4 sm:text-6xl">
+            <h2 className="mt-3 text-3xl font-black leading-[1.08] text-white sm:text-5xl lg:text-[3.3rem]">
               You are a <span className={accent}>{data.rhythm.rhythmTitle}</span>.
             </h2>
             {data.quiz.growthPoints !== null && data.quiz.growthPoints > 0 ? (
-              <p className="recap-reveal mt-5 max-w-3xl text-xl leading-relaxed text-white/75" style={{ '--d': '430ms' } as React.CSSProperties}>
+              <p className="recap-reveal mt-4 max-w-3xl text-lg leading-relaxed text-white/75 sm:text-xl" style={{ '--d': '430ms' } as React.CSSProperties}>
                 Your first five quizzes averaged <strong className="text-white">{data.quiz.firstAverage}%</strong>.
                 Your latest five reached <strong className="text-emerald-300">{data.quiz.recentAverage}%</strong> —
                 a climb of <strong className="text-white">+{data.quiz.growthPoints} points</strong>.
               </p>
             ) : (
-              <p className="recap-reveal mt-5 max-w-3xl text-xl leading-relaxed text-white/75" style={{ '--d': '430ms' } as React.CSSProperties}>
+              <p className="recap-reveal mt-4 max-w-3xl text-lg leading-relaxed text-white/75 sm:text-xl" style={{ '--d': '430ms' } as React.CSSProperties}>
                 Your activity found its own tempo, and every return added another layer of color.
               </p>
             )}
-            <div className="recap-stagger mt-8 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4" style={{ '--d': '520ms' } as React.CSSProperties}>
+            <div className="recap-stagger mt-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4" style={{ '--d': '520ms' } as React.CSSProperties}>
               <StatCard label="Active days" value={<AnimatedNumber value={data.rhythm.activeDays} />} />
               <StatCard label="Longest streak" value={<><AnimatedNumber value={data.rhythm.longestStreak} /> days</>} />
               <StatCard label="Busiest month" value={data.rhythm.busiestMonth?.label || '—'} detail={data.rhythm.busiestMonth ? `${data.rhythm.busiestMonth.count} activity events` : undefined} />
               <StatCard label="Peak hour" value={data.rhythm.peakHourLabel || '—'} detail="Africa/Cairo time" />
             </div>
             <Reveal delay={980}>
-            <div className="mt-8 rounded-3xl border border-white/15 bg-black/25 p-5" aria-label="Monthly activity chart">
-              <div className="flex h-28 items-end gap-2">
+            <div className="mt-6 rounded-3xl border border-white/15 bg-black/25 p-4" aria-label="Monthly activity chart">
+              <div className="flex h-20 items-end gap-2 sm:h-24">
                 {data.rhythm.monthlyActivity.map((count, month) => {
                   const max = Math.max(...data.rhythm.monthlyActivity, 1)
                   const scale = Math.max(0.035, count / max)
@@ -982,7 +1138,7 @@ export default function RecapExperience({
         return (
           <div className="mx-auto w-full max-w-6xl">
             <SceneKicker phrase="Your brightest days" accent={accent} />
-            <h2 className="recap-reveal mt-4 max-w-3xl text-4xl font-black leading-tight text-white sm:text-6xl" style={{ '--d': '300ms' } as React.CSSProperties}>
+            <h2 className="recap-reveal mt-3 max-w-3xl text-4xl font-black leading-[1.08] text-white sm:text-5xl lg:text-[3.3rem]" style={{ '--d': '300ms' } as React.CSSProperties}>
               This is what showing up looks like.
             </h2>
             <p className="recap-reveal mt-4 text-lg text-white/70" style={{ '--d': '430ms' } as React.CSSProperties}>
@@ -990,9 +1146,9 @@ export default function RecapExperience({
               {data.rhythm.busiestDay ? ` Your brightest day was ${data.rhythm.busiestDay.label}.` : ''}
             </p>
             <Reveal delay={620}>
-            <div className="mt-8 overflow-hidden rounded-[2rem] border border-white/15 bg-black/35 p-4 shadow-2xl backdrop-blur-md sm:p-6">
+            <div className="mt-6 overflow-hidden rounded-[2rem] border border-white/15 bg-black/35 p-4 shadow-2xl backdrop-blur-md sm:p-5">
               <Heatmap days={data.rhythm.heatmap} activeDays={data.rhythm.activeDays} />
-              <div className="mt-5 flex items-center justify-between gap-3 text-[10px] font-bold uppercase tracking-widest text-white/50 sm:text-xs">
+              <div className="mt-4 flex items-center justify-between gap-3 text-[10px] font-bold uppercase tracking-widest text-white/50 sm:text-xs">
                 <span>January</span><span className="hidden text-center sm:inline">Exam seasons glow brighter</span><span>December</span>
               </div>
             </div>
@@ -1003,21 +1159,21 @@ export default function RecapExperience({
         return (
           <div className="mx-auto w-full max-w-5xl">
             <SceneKicker phrase="Your people" accent={accent} />
-            <h2 className="recap-reveal mt-4 max-w-4xl text-4xl font-black leading-tight text-white sm:text-6xl" style={{ '--d': '300ms' } as React.CSSProperties}>
+            <h2 className="recap-reveal mt-3 max-w-4xl text-4xl font-black leading-[1.08] text-white sm:text-5xl lg:text-[3.3rem]" style={{ '--d': '300ms' } as React.CSSProperties}>
               You shared spaces with <span className={accent}><AnimatedNumber value={data.community.fellowStudents} delay={380} /></span> students.
             </h2>
             <p className="recap-reveal mt-4 max-w-3xl text-lg leading-relaxed text-white/70" style={{ '--d': '430ms' } as React.CSSProperties}>
               Every message, question, resource, and challenge made the room feel more alive for someone else.
             </p>
-            <div className="recap-stagger mt-8 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4" style={{ '--d': '520ms' } as React.CSSProperties}>
-              <StatCard label="Spaces joined" value={<AnimatedNumber value={data.community.spacesJoined} />} detail={data.community.spacesCreated ? `${data.community.spacesCreated} created by you` : undefined} />
-              <StatCard label="Messages" value={<AnimatedNumber value={data.community.messages} />} detail={`${data.community.questionsAsked} questions asked`} />
-              <StatCard label="Reactions" value={<AnimatedNumber value={data.community.reactionsReceived} />} detail={`${data.community.reactionsGiven} given back`} />
-              <StatCard label="Challenges" value={<AnimatedNumber value={data.community.challengesStarted + data.community.dailyChallengesCompleted} />} detail={`${data.community.dailyChallengesCompleted} daily challenges completed`} />
-              <StatCard label="Resources shared" value={<AnimatedNumber value={data.community.resourcesShared} />} />
-              <StatCard label="Polls" value={<AnimatedNumber value={data.community.pollsCreated} />} detail={`${data.community.pollVotes} votes cast`} />
-              <StatCard label="Notifications" value={<AnimatedNumber value={data.community.notificationsReceived} />} detail="Moments Chameleon called you back" />
-              <StatCard label="Community color" value="Alive" detail="Measured from your real activity" />
+            <div className="recap-stagger mt-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4" style={{ '--d': '520ms' } as React.CSSProperties}>
+              <StatCard compact label="Spaces joined" value={<AnimatedNumber value={data.community.spacesJoined} />} detail={data.community.spacesCreated ? `${data.community.spacesCreated} created by you` : undefined} />
+              <StatCard compact label="Messages" value={<AnimatedNumber value={data.community.messages} />} detail={`${data.community.questionsAsked} questions asked`} />
+              <StatCard compact label="Reactions" value={<AnimatedNumber value={data.community.reactionsReceived} />} detail={`${data.community.reactionsGiven} given back`} />
+              <StatCard compact label="Challenges" value={<AnimatedNumber value={data.community.challengesStarted + data.community.dailyChallengesCompleted} />} detail={`${data.community.dailyChallengesCompleted} daily challenges completed`} />
+              <StatCard compact label="Resources shared" value={<AnimatedNumber value={data.community.resourcesShared} />} />
+              <StatCard compact label="Polls" value={<AnimatedNumber value={data.community.pollsCreated} />} detail={`${data.community.pollVotes} votes cast`} />
+              <StatCard compact label="Notifications" value={<AnimatedNumber value={data.community.notificationsReceived} />} detail="Moments Chameleon called you back" />
+              <StatCard compact label="Community color" value="Alive" detail="Measured from your real activity" />
             </div>
           </div>
         )
@@ -1025,16 +1181,16 @@ export default function RecapExperience({
         return (
           <div className="mx-auto w-full max-w-5xl">
             <SceneKicker phrase="You built" accent={accent} />
-            <h2 className="recap-reveal mt-4 max-w-4xl text-4xl font-black leading-tight text-white sm:text-6xl" style={{ '--d': '300ms' } as React.CSSProperties}>
+            <h2 className="recap-reveal mt-3 max-w-4xl text-4xl font-black leading-[1.08] text-white sm:text-5xl lg:text-[3.3rem]" style={{ '--d': '300ms' } as React.CSSProperties}>
               You did not only consume knowledge. <span className={accent}>You made things.</span>
             </h2>
-            <div className="recap-stagger mt-8 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4" style={{ '--d': '520ms' } as React.CSSProperties}>
+            <div className="recap-stagger mt-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4" style={{ '--d': '520ms' } as React.CSSProperties}>
               <StatCard label="IDE files" value={<AnimatedNumber value={data.builder.ideFiles} />} detail={data.builder.ideLanguages.join(' · ') || 'Your workspace story'} />
               <StatCard label="Lines created" value={<AnimatedNumber value={data.builder.ideLines} />} detail={`${data.builder.ideSharedFiles} files shared read-only`} />
               <StatCard label="Summaries" value={<AnimatedNumber value={data.builder.summariesPublished} />} detail={`${data.builder.summaryVotes} votes · ${formatNumber(data.builder.summaryCoins)} coins earned`} />
               <StatCard label="Reports" value={<AnimatedNumber value={data.builder.reportsSubmitted} />} detail={`${data.builder.reportsResolved} resolved or closed`} />
             </div>
-            <p className="recap-reveal mt-6 rounded-3xl border border-sky-300/25 bg-sky-300/10 p-5 text-lg leading-relaxed text-white/80">
+            <p className="recap-reveal mt-5 rounded-3xl border border-sky-300/25 bg-sky-300/10 p-4 text-base leading-relaxed text-white/80 sm:text-lg">
               IDE activity reflects files saved in your Chameleon workspace during 2026. Every experiment counts,
               even the ones that taught you what not to do.
             </p>
@@ -1047,11 +1203,11 @@ export default function RecapExperience({
               initial={reduceMotion ? false : { opacity: 0, scale: 0.55, rotate: -14, y: 24 }}
               animate={{ opacity: 1, scale: 1, rotate: 0, y: 0 }}
               transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 170, damping: 14, mass: 0.8, delay: 0.12 }}
-              className="relative mb-6 sm:mb-7"
+              className="relative mb-4 sm:mb-5"
             >
               <span aria-hidden="true" className="recap-pulse-ring recap-css-anim absolute inset-0 rounded-[2rem] border border-orange-300/60" />
-              <div className="relative flex h-24 w-24 items-center justify-center rounded-[2rem] border border-orange-300/40 bg-orange-300/15 text-orange-200 shadow-[0_0_70px_rgba(251,146,60,0.35)]">
-                <Award className="h-12 w-12" aria-hidden="true" />
+              <div className="relative flex h-20 w-20 items-center justify-center rounded-[2rem] border border-orange-300/40 bg-orange-300/15 text-orange-200 shadow-[0_0_70px_rgba(251,146,60,0.35)]">
+                <Award className="h-10 w-10" aria-hidden="true" />
               </div>
             </motion.div>
             <SceneKicker phrase="Your color" accent={accent} delay={0.22} />
@@ -1071,10 +1227,10 @@ export default function RecapExperience({
               />
             </h2>
             <Reveal delay={2050}>
-              <p className="mt-5 max-w-2xl text-xl leading-relaxed text-white/75">{data.persona.description}</p>
+              <p className="mt-4 max-w-2xl text-lg leading-relaxed text-white/75 sm:text-xl">{data.persona.description}</p>
             </Reveal>
             <Reveal delay={2280}>
-              <p className="mt-7 rounded-full border border-white/20 bg-white/10 px-6 py-3 text-base font-black text-white backdrop-blur-md">
+              <p className="mt-5 rounded-full border border-white/20 bg-white/10 px-6 py-3 text-base font-black text-white backdrop-blur-md">
                 {data.persona.supportingStat}
               </p>
             </Reveal>
@@ -1082,28 +1238,31 @@ export default function RecapExperience({
         )
       case 'impact':
         return (
-          <div className="mx-auto w-full max-w-5xl">
+          <div className="mx-auto w-full max-w-6xl">
             <SceneKicker phrase="Your impact" accent={accent} />
-            <h2 className="recap-reveal mt-4 max-w-4xl text-4xl font-black leading-tight text-white sm:text-6xl" style={{ '--d': '300ms' } as React.CSSProperties}>
+            <h2
+              className="recap-reveal mt-2 max-w-4xl font-black leading-[1.05] text-white text-[clamp(1.85rem,min(4.4vw,6.4vh),3.4rem)]"
+              style={{ '--d': '300ms' } as React.CSSProperties}
+            >
               You weren’t just studying here. <span className="text-amber-300">You helped Chameleon grow.</span>
             </h2>
-            <div className="recap-stagger mt-8 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4" style={{ '--d': '520ms' } as React.CSSProperties}>
-              <StatCard label="Students in 2026" value={<AnimatedNumber value={data.impact.totalStudents} delay={560} />} detail={`${formatNumber(data.impact.studentsJoined)} joined this year`} />
-              <StatCard label="Quiz attempts" value={<AnimatedNumber value={data.impact.totalQuizAttempts} delay={640} />} detail={data.impact.quizSharePercent >= 0.05 ? `Your share: ${formatPercent(data.impact.quizSharePercent)}` : 'Every attempt counts'} />
-              <StatCard label="Questions faced" value={<AnimatedNumber value={data.impact.totalQuestionsAttempted} delay={720} />} detail="By the whole community" />
-              <StatCard label="Messages" value={<AnimatedNumber value={data.impact.totalMessages} delay={800} />} detail={data.impact.messageSharePercent >= 0.05 ? `Your share: ${formatPercent(data.impact.messageSharePercent)}` : 'Every message adds color'} />
+            <div className="recap-stagger mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4" style={{ '--d': '520ms' } as React.CSSProperties}>
+              <StatCard compact label="Students in 2026" value={<AnimatedNumber value={data.impact.totalStudents} delay={560} />} detail={`${formatNumber(data.impact.studentsJoined)} joined this year`} />
+              <StatCard compact label="Quiz attempts" value={<AnimatedNumber value={data.impact.totalQuizAttempts} delay={640} />} detail={data.impact.quizSharePercent >= 0.05 ? `Your share: ${formatPercent(data.impact.quizSharePercent)}` : 'Every attempt counts'} />
+              <StatCard compact label="Questions faced" value={<AnimatedNumber value={data.impact.totalQuestionsAttempted} delay={720} />} detail="By the whole community" />
+              <StatCard compact label="Messages" value={<AnimatedNumber value={data.impact.totalMessages} delay={800} />} detail={data.impact.messageSharePercent >= 0.05 ? `Your share: ${formatPercent(data.impact.messageSharePercent)}` : 'Every message adds color'} />
             </div>
 
             {Math.max(data.impact.quizSharePercent, data.impact.messageSharePercent) >= 0.05 ? (
               <Reveal delay={860}>
-                <div className="mt-5 rounded-3xl border border-amber-300/25 bg-black/25 p-5 backdrop-blur-md">
+                <div className="mt-4 rounded-3xl border border-amber-300/25 bg-black/25 p-4 backdrop-blur-md">
                   <div className="flex flex-wrap items-end justify-between gap-2">
                     <p className="text-xs font-black uppercase tracking-[0.2em] text-amber-200">Your visible share of the story</p>
-                    <p className="text-2xl font-black tabular-nums text-white">
+                    <p className="text-xl font-black tabular-nums text-white">
                       {formatPercent(Math.max(data.impact.quizSharePercent, data.impact.messageSharePercent))}
                     </p>
                   </div>
-                  <div className="mt-3 h-3 overflow-hidden rounded-full bg-white/10" aria-hidden="true">
+                  <div className="mt-2.5 h-2.5 overflow-hidden rounded-full bg-white/10" aria-hidden="true">
                     <motion.div
                       initial={{ scaleX: 0 }}
                       animate={{ scaleX: Math.min(1, Math.max(0.07, Math.sqrt(Math.max(data.impact.quizSharePercent, data.impact.messageSharePercent) / 100) * 2.4)) }}
@@ -1113,7 +1272,7 @@ export default function RecapExperience({
                       <span className="recap-card-shine recap-css-anim absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/60 to-transparent" />
                     </motion.div>
                   </div>
-                  <p className="mt-2 text-sm text-white/60">
+                  <p className="mt-1.5 text-[13px] text-white/60">
                     {data.impact.messageSharePercent >= data.impact.quizSharePercent
                       ? 'Measured from your share of Study Space messages.'
                       : 'Measured from your share of quiz attempts.'}
@@ -1121,11 +1280,11 @@ export default function RecapExperience({
                 </div>
               </Reveal>
             ) : null}
-            <div className="recap-stagger mt-5 grid gap-3 sm:grid-cols-2" style={{ '--d': '1120ms' } as React.CSSProperties}>
+            <div className="recap-stagger mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4" style={{ '--d': '1120ms' } as React.CSSProperties}>
               {data.impact.quizPercentile ? (
-                <div className="recap-reveal rounded-3xl border border-amber-300/30 bg-amber-300/10 p-5 text-white">
-                  <div className="relative mb-3 h-16 w-16">
-                    <svg viewBox="0 0 64 64" className="h-16 w-16 -rotate-90" aria-hidden="true">
+                <div className="recap-reveal flex items-center gap-3.5 rounded-3xl border border-amber-300/30 bg-amber-300/10 p-4 text-white">
+                  <div className="relative h-12 w-12 shrink-0">
+                    <svg viewBox="0 0 64 64" className="h-12 w-12 -rotate-90" aria-hidden="true">
                       <circle cx="32" cy="32" r="27" fill="none" stroke="rgba(255,255,255,0.14)" strokeWidth="6" />
                       <motion.circle
                         cx="32" cy="32" r="27" fill="none" stroke="#fcd34d" strokeWidth="6" strokeLinecap="round"
@@ -1135,23 +1294,29 @@ export default function RecapExperience({
                         style={{ filter: 'drop-shadow(0 0 6px rgba(252,211,77,0.65))' }}
                       />
                     </svg>
-                    <Trophy className="absolute inset-0 m-auto h-7 w-7 text-amber-300" aria-hidden="true" />
+                    <Trophy className="absolute inset-0 m-auto h-5 w-5 text-amber-300" aria-hidden="true" />
                   </div>
-                  <p className="text-2xl font-black">Top {Math.max(1, 101 - data.impact.quizPercentile)}%</p>
-                  <p className="mt-1 text-white/70">Among students who solved quizzes in 2026.</p>
+                  <div className="min-w-0">
+                    <p className="text-xl font-black leading-tight">Top {Math.max(1, 101 - data.impact.quizPercentile)}%</p>
+                    <p className="mt-0.5 text-sm leading-snug text-white/70">Among students who solved quizzes in 2026.</p>
+                  </div>
                 </div>
               ) : null}
               {data.impact.levelRank ? (
-                <div className="recap-reveal rounded-3xl border border-emerald-300/30 bg-emerald-300/10 p-5 text-white">
-                  <Flame className="mb-3 h-7 w-7 text-emerald-300" aria-hidden="true" />
-                  <p className="text-2xl font-black">#{data.impact.levelRank} in your level</p>
-                  <p className="mt-1 text-white/70">Among {formatNumber(data.impact.levelGroupSize || 0)} quiz-active students.</p>
+                <div className="recap-reveal flex items-center gap-3.5 rounded-3xl border border-emerald-300/30 bg-emerald-300/10 p-4 text-white">
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-emerald-300/15">
+                    <Flame className="h-6 w-6 text-emerald-300" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xl font-black leading-tight">#{data.impact.levelRank} in your level</p>
+                    <p className="mt-0.5 text-sm leading-snug text-white/70">Among {formatNumber(data.impact.levelGroupSize || 0)} quiz-active students.</p>
+                  </div>
                 </div>
               ) : null}
               {data.impact.messagePercentile ? (
-                <div className="recap-reveal rounded-3xl border border-pink-300/30 bg-pink-300/10 p-5 text-white">
-                  <div className="relative mb-3 h-16 w-16">
-                    <svg viewBox="0 0 64 64" className="h-16 w-16 -rotate-90" aria-hidden="true">
+                <div className="recap-reveal flex items-center gap-3.5 rounded-3xl border border-pink-300/30 bg-pink-300/10 p-4 text-white">
+                  <div className="relative h-12 w-12 shrink-0">
+                    <svg viewBox="0 0 64 64" className="h-12 w-12 -rotate-90" aria-hidden="true">
                       <circle cx="32" cy="32" r="27" fill="none" stroke="rgba(255,255,255,0.14)" strokeWidth="6" />
                       <motion.circle
                         cx="32" cy="32" r="27" fill="none" stroke="#f9a8d4" strokeWidth="6" strokeLinecap="round"
@@ -1161,19 +1326,25 @@ export default function RecapExperience({
                         style={{ filter: 'drop-shadow(0 0 6px rgba(249,168,212,0.65))' }}
                       />
                     </svg>
-                    <HeartHandshake className="absolute inset-0 m-auto h-7 w-7 text-pink-300" aria-hidden="true" />
+                    <HeartHandshake className="absolute inset-0 m-auto h-5 w-5 text-pink-300" aria-hidden="true" />
                   </div>
-                  <p className="text-2xl font-black">Top {Math.max(1, 101 - data.impact.messagePercentile)}% community voice</p>
-                  <p className="mt-1 text-white/70">Among students who messaged in Study Spaces.</p>
+                  <div className="min-w-0">
+                    <p className="text-xl font-black leading-tight">Top {Math.max(1, 101 - data.impact.messagePercentile)}% community voice</p>
+                    <p className="mt-0.5 text-sm leading-snug text-white/70">Among students who messaged in Study Spaces.</p>
+                  </div>
                 </div>
               ) : null}
-              <div className="recap-reveal rounded-3xl border border-white/15 bg-white/[0.07] p-5 text-white">
-                <Users className="mb-3 h-7 w-7 text-cyan-300" aria-hidden="true" />
-                <p className="text-2xl font-black">One of {formatNumber(data.impact.totalStudents)}</p>
-                <p className="mt-1 text-white/70">
-                  And still unmistakably you. {formatNumber(data.impact.totalSpacesCreated)} spaces and{' '}
-                  {formatNumber(data.impact.totalSummariesPublished)} summaries were created this year.
-                </p>
+              <div className="recap-reveal flex items-center gap-3.5 rounded-3xl border border-white/15 bg-white/[0.07] p-4 text-white">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-cyan-300/15">
+                  <Users className="h-6 w-6 text-cyan-300" aria-hidden="true" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xl font-black leading-tight">One of {formatNumber(data.impact.totalStudents)}</p>
+                  <p className="mt-0.5 text-sm leading-snug text-white/70">
+                    And still unmistakably you. {formatNumber(data.impact.totalSpacesCreated)} spaces and{' '}
+                    {formatNumber(data.impact.totalSummariesPublished)} summaries were created this year.
+                  </p>
+                </div>
               </div>
             </div>
           </div>
@@ -1181,7 +1352,7 @@ export default function RecapExperience({
       case 'final':
         return (
           <div className="mx-auto grid w-full max-w-6xl items-center gap-5 sm:gap-8 lg:grid-cols-[0.9fr_1.1fr]">
-            <Reveal delay={180} className="mx-auto w-full max-w-[218px] sm:max-w-[360px]"><div className="recap-final-float recap-css-anim relative aspect-[9/16] max-h-[44dvh] w-full overflow-hidden rounded-[2rem] border border-amber-300/35 bg-gradient-to-b from-[#211603] via-[#713f12] to-black p-4 text-center shadow-[0_30px_100px_rgba(0,0,0,0.55)] sm:max-h-[68dvh] sm:p-6"><span aria-hidden="true" className="recap-card-shine recap-css-anim pointer-events-none absolute inset-y-0 left-0 z-10 w-1/3 bg-gradient-to-r from-transparent via-white/25 to-transparent" />
+            <Reveal delay={180} className="mx-auto w-full max-w-[218px] sm:max-w-[360px]"><div className="recap-final-float recap-css-anim relative aspect-[9/16] max-h-[44dvh] w-full overflow-hidden rounded-[2rem] border border-amber-300/35 bg-gradient-to-b from-[#211603] via-[#713f12] to-black p-4 text-center shadow-[0_30px_100px_rgba(0,0,0,0.55)] sm:max-h-[60dvh] sm:p-6"><span aria-hidden="true" className="recap-card-shine recap-css-anim pointer-events-none absolute inset-y-0 left-0 z-10 w-1/3 bg-gradient-to-r from-transparent via-white/25 to-transparent" />
               <p className={`${pacifico.className} text-3xl text-amber-300 sm:text-4xl`}>Chameleon</p>
               <p className="mt-2 text-[10px] font-black uppercase tracking-[0.28em] text-white/60">Wrapped 2026</p>
               <p className="mt-4 text-xl font-black leading-tight text-white sm:mt-10 sm:text-3xl">{data.user.name}</p>
@@ -1197,7 +1368,7 @@ export default function RecapExperience({
               <p className="mt-4 text-xs font-black text-amber-200 sm:mt-9 sm:text-sm">You helped Chameleon grow.</p>
             </div></Reveal>
             <div>
-              <h2 className="recap-reveal mt-2 text-3xl font-black leading-tight text-white sm:mt-4 sm:text-6xl" style={{ '--d': '300ms' } as React.CSSProperties}>
+              <h2 className="recap-reveal mt-2 text-3xl font-black leading-[1.08] text-white sm:mt-3 sm:text-5xl lg:text-[3.3rem]" style={{ '--d': '300ms' } as React.CSSProperties}>
                 Take your 2026 with you.
               </h2>
               <p className="recap-reveal mt-3 hidden max-w-xl text-base leading-relaxed text-white/70 sm:mt-5 sm:block sm:text-lg" style={{ '--d': '430ms' } as React.CSSProperties}>
@@ -1265,17 +1436,55 @@ export default function RecapExperience({
   }
 
   return (
-    <PauseContext.Provider value={paused}>
     <main
-      className={`fixed inset-0 z-[120] overflow-hidden bg-black text-white ${paused ? 'recap-paused' : ''}`}
+      className="fixed inset-0 z-[120] overflow-hidden bg-black text-white"
+      onWheel={(event) => {
+        const el = scrollRef.current
+        if (!el) return
+        const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? el.clientHeight : 1
+        const deltaY = event.deltaY * unit
+        const deltaX = event.deltaX * unit
+        if (deltaY === 0 && deltaX === 0) return
+        const overflowing = el.scrollHeight > el.clientHeight + 4
+        // Reading by wheel pauses autoplay so the scene cannot advance
+        // while the student is still scrolling through it.
+        if (overflowing && deltaY !== 0) setPaused(true)
+        // The scroller handles wheel natively; forward events that land on
+        // the tap zones, header, or footer so the whole screen scrolls.
+        if (!el.contains(event.target as Node)) {
+          el.scrollTop += deltaY + deltaX
+        }
+      }}
       onTouchStart={(event) => {
         const touch = event.touches[0]
         touchStart.current = { x: touch.clientX, y: touch.clientY, time: Date.now() }
+        touchMovedRef.current = false
         holdPausedRef.current = false
         holdTimer.current = window.setTimeout(() => {
+          if (touchMovedRef.current) return
           holdPausedRef.current = true
           setPaused(true)
         }, 450)
+      }}
+      onTouchMove={(event) => {
+        const start = touchStart.current
+        const touch = event.touches[0]
+        if (!start || !touch) return
+        const deltaX = touch.clientX - start.x
+        const deltaY = touch.clientY - start.y
+        if (Math.hypot(deltaX, deltaY) > 10) {
+          touchMovedRef.current = true
+          if (holdTimer.current) window.clearTimeout(holdTimer.current)
+        }
+        const el = scrollRef.current
+        if (
+          Math.abs(deltaY) > 12 &&
+          Math.abs(deltaY) > Math.abs(deltaX) &&
+          el &&
+          el.scrollHeight > el.clientHeight + 4
+        ) {
+          setPaused(true)
+        }
       }}
       onTouchEnd={(event) => {
         if (holdTimer.current) window.clearTimeout(holdTimer.current)
@@ -1284,25 +1493,38 @@ export default function RecapExperience({
         touchStart.current = null
         if (!start) return
         const deltaX = touch.clientX - start.x
+        const deltaY = touch.clientY - start.y
         const held = Date.now() - start.time > 450
-        if (held) {
+        if (held && !touchMovedRef.current) {
           if (holdPausedRef.current) setPaused(false)
           holdPausedRef.current = false
           return
         }
-        if (Math.abs(deltaX) > 55) {
+        holdPausedRef.current = false
+        // Only a clearly horizontal swipe changes scene; vertical and
+        // diagonal gestures belong to scrolling.
+        if (Math.abs(deltaX) > 55 && Math.abs(deltaX) > Math.abs(deltaY) * 1.2) {
           if (deltaX < 0) next()
           else previous()
         }
       }}
       onTouchCancel={() => {
         if (holdTimer.current) window.clearTimeout(holdTimer.current)
-        if (holdPausedRef.current) setPaused(false)
+        if (holdPausedRef.current && !touchMovedRef.current) setPaused(false)
         holdPausedRef.current = false
         touchStart.current = null
       }}
     >
       <style>{recapAnimationCss}</style>
+      <audio
+        ref={audioRef}
+        src="/audio/recap-audio.mp3"
+        loop
+        preload="auto"
+        aria-hidden="true"
+        data-recap-audio="true"
+        className="hidden"
+      />
       <AmbientBackground theme={theme} index={index} direction={direction} />
       <Confetti
         key={scene.id}
@@ -1310,10 +1532,10 @@ export default function RecapExperience({
         delay={scene.id === 'persona' ? 1.55 : scene.id === 'impact' ? 0.95 : 0.4}
       />
 
-      <div className="relative z-20 mx-auto flex h-full w-full max-w-7xl flex-col px-4 pb-5 pt-4 sm:px-8 sm:pb-8 sm:pt-6">
+      <div className="relative z-20 mx-auto flex h-full w-full max-w-7xl flex-col px-4 pb-4 pt-3 sm:px-8 sm:pb-6 sm:pt-5">
         <header className="flex items-center gap-4">
           <div className="flex min-w-0 items-center gap-3">
-            <span className={`${pacifico.className} text-2xl text-amber-300 sm:text-3xl`}>Chameleon</span>
+            <span className={`${pacifico.className} text-xl text-amber-300 min-[420px]:text-2xl sm:text-3xl`}>Chameleon</span>
             <span className="hidden rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[10px] font-black uppercase tracking-[0.2em] text-white/75 sm:inline">
               Wrapped 2026
             </span>
@@ -1324,7 +1546,45 @@ export default function RecapExperience({
             ) : null}
           </div>
           <div className="ml-auto flex items-center gap-2">
-            <span className="mr-1 whitespace-nowrap text-xs font-black text-white/60">{index + 1} / {scenes.length}</span>
+            <span className="mr-1 hidden whitespace-nowrap text-xs font-black text-white/60 min-[420px]:inline">{index + 1} / {scenes.length}</span>
+            <button
+              type="button"
+              onClick={toggleAudio}
+              aria-label={
+                audioState === 'playing'
+                  ? 'Mute recap music'
+                  : audioState === 'muted'
+                    ? 'Unmute recap music'
+                    : 'Play recap music'
+              }
+              aria-pressed={audioState === 'playing'}
+              title={
+                audioState === 'playing'
+                  ? 'Mute music'
+                  : audioState === 'muted'
+                    ? 'Unmute music'
+                    : 'Tap to play music'
+              }
+              className={`relative flex h-10 w-10 items-center justify-center rounded-full border backdrop-blur-md transition hover:scale-105 active:scale-90 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/40 ${
+                audioState === 'playing'
+                  ? 'border-amber-300/50 bg-amber-300/15 text-amber-200 hover:bg-amber-300/25'
+                  : 'border-white/20 bg-black/25 text-white hover:bg-white/15'
+              }`}
+            >
+              {audioState === 'playing' ? (
+                <Volume2 className="h-4 w-4" aria-hidden="true" />
+              ) : audioState === 'muted' ? (
+                <VolumeX className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Volume1 className="h-4 w-4" aria-hidden="true" />
+              )}
+              {audioState === 'blocked' ? (
+                <span
+                  aria-hidden="true"
+                  className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-amber-300 shadow-[0_0_8px_rgba(252,211,77,0.9)] motion-safe:animate-pulse"
+                />
+              ) : null}
+            </button>
             <button
               type="button"
               onClick={() => setPaused((value) => !value)}
@@ -1343,7 +1603,7 @@ export default function RecapExperience({
           </div>
         </header>
 
-        <div className="mt-4 flex gap-1.5" aria-label={`Scene ${index + 1} of ${scenes.length}: ${scene.label}`}>
+        <div className="mt-3 flex gap-1.5" aria-label={`Scene ${index + 1} of ${scenes.length}: ${scene.label}`}>
           {scenes.map((item, itemIndex) => (
             <button
               key={item.id}
@@ -1378,21 +1638,59 @@ export default function RecapExperience({
             else if (info.offset.x > 72 || info.velocity.x > 520) previous()
           }}
           style={{ touchAction: 'pan-y' }}
-          className="relative flex min-h-0 flex-1 cursor-grab flex-col overflow-y-auto py-6 [perspective:1200px] [scrollbar-width:none] active:cursor-grabbing [&::-webkit-scrollbar]:hidden sm:py-8"
+          className="relative flex min-h-0 flex-1 cursor-grab flex-col [perspective:1200px] active:cursor-grabbing"
         >
-          <AnimatePresence mode="wait" custom={direction}>
-            <motion.div
-              key={scene.id}
-              custom={direction}
-              variants={sceneVariants}
-              initial={reduceMotion ? { opacity: 0 } : 'enter'}
-              animate={reduceMotion ? { opacity: 1, transition: { duration: 0 } } : 'center'}
-              exit={reduceMotion ? { opacity: 0, transition: { duration: 0 } } : 'exit'}
-              className="my-auto w-full will-change-transform"
-            >
-              {renderScene()}
-            </motion.div>
-          </AnimatePresence>
+          <div
+            ref={scrollRef}
+            onScroll={updateScrollState}
+            data-recap-scroller="true"
+            // The site-wide Lenis smooth scroll hijacks wheel events; this
+            // opts the scene scroller out so native wheel/trackpad
+            // scrolling works inside the recap.
+            data-lenis-prevent="true"
+            className="recap-scroller absolute inset-0 overflow-x-hidden overflow-y-auto [touch-action:pan-y]"
+          >
+            {/*
+              The min-h-full wrapper grows with the content inside the
+              scroller, so my-auto centers short scenes while tall scenes
+              stay top-aligned and fully reachable. Putting my-auto on a
+              direct flex child of the overflow container clipped the
+              overflow instead.
+            */}
+            <div ref={contentRef} className="flex min-h-full flex-col py-4 sm:py-5">
+              <AnimatePresence mode="wait" custom={direction}>
+                <motion.div
+                  key={scene.id}
+                  custom={direction}
+                  variants={sceneVariants}
+                  initial={reduceMotion ? { opacity: 0 } : 'enter'}
+                  animate={reduceMotion ? { opacity: 1, transition: { duration: 0 } } : 'center'}
+                  exit={reduceMotion ? { opacity: 0, transition: { duration: 0 } } : 'exit'}
+                  className="my-auto w-full will-change-transform"
+                >
+                  {renderScene()}
+                </motion.div>
+              </AnimatePresence>
+            </div>
+          </div>
+
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 h-16 bg-gradient-to-t from-black/55 to-transparent transition-opacity duration-500 ${
+              scrollState.overflow && !scrollState.atBottom ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/20 bg-black/50 px-3.5 py-1.5 text-[11px] font-black uppercase tracking-[0.16em] text-white/85 backdrop-blur-md transition-all duration-500 ${
+              scrollState.overflow && !scrollState.atBottom
+                ? 'translate-y-0 opacity-100'
+                : 'translate-y-2 opacity-0'
+            }`}
+          >
+            Scroll
+            <ChevronDown className="h-3.5 w-3.5 motion-safe:animate-bounce" />
+          </div>
         </motion.section>
 
         <footer className="relative z-30 flex items-center justify-between gap-4">
@@ -1446,6 +1744,5 @@ export default function RecapExperience({
         <CalendarDays /> <Code2 /> <MoonStar />
       </span>
     </main>
-    </PauseContext.Provider>
   )
 }
