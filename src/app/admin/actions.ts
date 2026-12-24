@@ -6,6 +6,11 @@ import { syncUserFolderAccess, getMatchingRules } from '@/lib/drive-sharing'
 import { revalidatePath } from 'next/cache'
 import { getQuizSubjectCandidates } from '@/lib/quiz-mapping'
 import { resolveQuizSubject } from '@/lib/quiz-subject-options'
+import {
+  decideQuizWrite,
+  validateQuizQuestions,
+  type ExistingQuizRow,
+} from '@/lib/quiz-write-validation'
 import bcrypt from 'bcryptjs'
 import { computeExecutiveInsights, growthRateOrNull, type ExecutiveInsights } from '@/lib/executive-report-insights'
 
@@ -947,9 +952,20 @@ export async function insertQuizToDb(params: {
   levelNum: number
   subjectId: string
   term: string
+  replaceExisting?: boolean
 }) {
   const admin = await checkSuperAdmin()
   const supabase = createAdminClient()
+  const code = params.code?.trim()
+  const name = params.name?.trim()
+  const replaceExisting = params.replaceExisting === true
+
+  if (!code) {
+    return { success: false, error: 'Quiz code is required.' }
+  }
+  if (!name) {
+    return { success: false, error: 'Quiz name is required.' }
+  }
 
   const resolvedSubject = resolveQuizSubject(
     params.departmentSlug,
@@ -971,29 +987,98 @@ export async function insertQuizToDb(params: {
   if (params.duration !== 'OP') {
     return { success: false, error: `Quiz duration must be 'OP'.` }
   }
-  if (!Array.isArray(params.questions) || params.questionsCount !== params.questions.length) {
-    return { success: false, error: 'Questions count does not match the submitted questions.' }
+
+  const validatedQuestions = validateQuizQuestions(
+    params.questions,
+    params.questionsCount
+  )
+  if (!validatedQuestions.success) {
+    return { success: false, error: validatedQuestions.error }
   }
 
-  // Verify unique code
-  const { data: existing } = await supabase
+  const { data: existing, error: existingError } = await supabase
     .from('quiz_department')
-    .select('code')
-    .eq('code', params.code)
+    .select('code, name, department_slug, level_num, subject_id, term, questions_count')
+    .eq('code', code)
     .maybeSingle()
 
-  if (existing) {
-    return { success: false, error: `Quiz code '${params.code}' already exists. Please enter a different unique code.` }
+  if (existingError) {
+    return {
+      success: false,
+      error: `Failed to check existing quiz '${code}': ${existingError.message}`
+    }
+  }
+
+  const decision = decideQuizWrite({
+    replaceExisting,
+    existing: (existing as ExistingQuizRow | null) ?? null,
+    submitted: {
+      code,
+      name,
+      departmentSlug: params.departmentSlug,
+      levelNum: params.levelNum,
+      subjectId: params.subjectId,
+      term: params.term,
+    },
+  })
+  if (decision.action === 'reject') {
+    return { success: false, error: decision.error }
+  }
+
+  if (decision.action === 'replace') {
+    // Update only the question payload. The identity predicates repeat the
+    // decision checks at write time, so a concurrent metadata change makes
+    // this update match no row instead of overwriting a different quiz.
+    const { data: updated, error } = await supabase
+      .from('quiz_department')
+      .update({
+        questions: validatedQuestions.questions,
+        questions_count: params.questionsCount,
+      })
+      .eq('code', code)
+      .eq('name', decision.existing.name)
+      .eq('department_slug', params.departmentSlug)
+      .eq('level_num', params.levelNum)
+      .eq('subject_id', params.subjectId)
+      .eq('term', params.term)
+      .select('code')
+      .maybeSingle()
+
+    if (error) {
+      return { success: false, error: `Failed to replace quiz questions: ${error.message}` }
+    }
+    if (!updated) {
+      return {
+        success: false,
+        error: `Replacement rejected for quiz '${code}': the existing quiz changed before the update. Nothing was changed.`,
+      }
+    }
+
+    await logAdminActionToDb(
+      admin.auth_id,
+      'REPLACE_QUIZ_QUESTIONS',
+      null,
+      {
+        code,
+        name,
+        subject_id: params.subjectId,
+        previous_questions_count: decision.existing.questions_count ?? null,
+        questions_count: params.questionsCount,
+      }
+    )
+
+    revalidatePath('/admin')
+    return { success: true, replaced: true }
   }
 
   const { error } = await supabase
     .from('quiz_department')
     .insert({
-      code: params.code,
-      name: params.name,
+      code,
+      name,
       duration: params.duration,
       questions_count: params.questionsCount,
-      questions: params.questions,
+      questions: validatedQuestions.questions,
       department_slug: params.departmentSlug,
       level_num: params.levelNum,
       subject_id: params.subjectId,
@@ -1010,15 +1095,15 @@ export async function insertQuizToDb(params: {
     'UPLOAD_QUIZ',
     null,
     {
-      code: params.code,
-      name: params.name,
+      code,
+      name,
       subject_id: params.subjectId,
       questions_count: params.questionsCount
     }
   )
 
   revalidatePath('/admin')
-  return { success: true }
+  return { success: true, replaced: false }
 }
 
 /**
