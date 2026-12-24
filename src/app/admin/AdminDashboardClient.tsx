@@ -104,6 +104,7 @@ import {
 import { DRIVE_TREE, DRIVE_ROOT_ID, getSuggestedFolderIds, mapSpecializationToDeptCode, getAllChildFolderIds } from '@/lib/drive-tree-data'
 import TokenStatusMonitor from '@/components/TokenStatusMonitor'
 import { departmentData } from '@/lib/department-data'
+import { getQuizSubjectOptions } from '@/lib/quiz-subject-options'
 
 const SPECIALIZATIONS = [
   'Data Science',
@@ -562,11 +563,7 @@ export default function AdminDashboardClient({
 
   const subjectsList = useMemo(() => {
     if (!quizDept || !quizLevel) return []
-    const dept = departmentData[quizDept]
-    const levelNum = Number(quizLevel)
-    const lvl = dept?.levels[levelNum]
-    if (!lvl) return []
-    return [...lvl.subjects.term1, ...lvl.subjects.term2]
+    return getQuizSubjectOptions(quizDept, Number(quizLevel))
   }, [quizDept, quizLevel])
 
   // Filters & Search
@@ -2517,9 +2514,9 @@ export default function AdminDashboardClient({
                         <SelectValue placeholder={!quizDept || !quizLevel ? "Select Dept & Level first" : "Select Subject"} />
                       </SelectTrigger>
                       <SelectContent>
-                        {subjectsList.map((subj: any) => (
-                          <SelectItem key={subj.id} value={subj.id}>
-                            {subj.name}
+                        {subjectsList.map((option) => (
+                          <SelectItem key={option.subject.id} value={option.subject.id}>
+                            {option.displayName}
                           </SelectItem>
                         ))}
                       </SelectContent>
