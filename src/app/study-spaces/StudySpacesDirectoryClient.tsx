@@ -32,6 +32,7 @@ import { createStudyRoom, joinStudyRoom, getRoomsList } from './actions'
 import { cn } from '@/lib/utils'
 import { ShinyText } from '@/components/react-bits/shiny-text'
 import { createClient } from '@/lib/supabase/client'
+import { subscribeRealtimeSafely } from '@/lib/realtime-safe'
 
 interface StudySpacesDirectoryClientProps {
   initialRooms: any[]
@@ -147,7 +148,7 @@ export default function StudySpacesDirectoryClient({
       }, delay)
     }
 
-    const channel = supabase
+    const channel = subscribeRealtimeSafely('study-spaces-directory', () => supabase
       .channel('study-spaces-directory')
       .on(
         'postgres_changes',
@@ -156,11 +157,11 @@ export default function StudySpacesDirectoryClient({
           debouncedFetch(2500)
         }
       )
-      .subscribe()
+      .subscribe())
 
     return () => {
       if (debounceTimer) clearTimeout(debounceTimer)
-      supabase.removeChannel(channel)
+      if (channel) void supabase.removeChannel(channel)
     }
   }, [])
   

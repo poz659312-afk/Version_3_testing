@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, ReactNode, useMemo, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { subscribeRealtimeSafely } from '@/lib/realtime-safe'
 import { Notification, NotificationContextType } from '@/lib/types'
 import { getStudentSession, StudentUser } from '@/lib/auth'
 
@@ -189,7 +190,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       if (document.visibilityState === 'visible') fetchNotifications()
     }, 30_000)
 
-    const channel = supabase
+    const channel = subscribeRealtimeSafely('notifications', () => supabase
       .channel(`notifications-${user.auth_id}`)
       .on(
         'postgres_changes',
@@ -209,11 +210,11 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
           }
         }
       )
-      .subscribe()
+      .subscribe())
 
     return () => {
       window.clearInterval(poll)
-      void supabase.removeChannel(channel)
+      if (channel) void supabase.removeChannel(channel)
     }
   }, [user?.auth_id, fetchNotifications, supabase])
 
