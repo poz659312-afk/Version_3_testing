@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
+import { subscribeRealtimeSafely } from '@/lib/realtime-safe'
 import { decryptSpaceText, decryptSpaceArray } from '@/lib/space-encryption'
 import { cn } from '@/lib/utils'
 import { useLenis } from 'lenis/react'
@@ -1152,7 +1153,9 @@ export default function StudySpaceClient({
           console.warn('Presence sync failed:', e)
         }
       })
-      .subscribe(async (status: any) => {
+
+    subscribeRealtimeSafely('study-space-room', () =>
+      roomChannel.subscribe(async (status: any) => {
         if (status === 'SUBSCRIBED') {
           try {
             await roomChannel.track({
@@ -1166,11 +1169,12 @@ export default function StudySpaceClient({
           }
         }
       })
+    )
 
     typingChannelRef.current = roomChannel
 
     return () => {
-      supabase.removeChannel(roomChannel)
+      void supabase.removeChannel(roomChannel)
       typingChannelRef.current = null
     }
   }, [roomId])

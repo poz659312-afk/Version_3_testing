@@ -154,7 +154,7 @@ const nextConfig = {
           "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
           "font-src 'self' https://fonts.gstatic.com",
           "img-src 'self' data: https: blob: https://lottie.host https://*.lottiefiles.com",
-          "connect-src 'self' https: https://*.supabase.co https://accounts.google.com https://www.googleapis.com https://docs.google.com https://pagead2.googlesyndication.com https://googleads.g.doubleclick.net https://stats.g.doubleclick.net https://lottie.host https://*.lottiefiles.com https://cdn.jsdelivr.net https://pypi.org https://files.pythonhosted.org",
+          "connect-src 'self' https: https://*.supabase.co wss://*.supabase.co https://accounts.google.com https://www.googleapis.com https://docs.google.com https://pagead2.googlesyndication.com https://googleads.g.doubleclick.net https://stats.g.doubleclick.net https://lottie.host https://*.lottiefiles.com https://cdn.jsdelivr.net https://pypi.org https://files.pythonhosted.org",
           "worker-src 'self' blob:",
           "frame-src 'self' https://accounts.google.com https://www.youtube.com https://www.youtube-nocookie.com https://docs.google.com https://googleads.g.doubleclick.net https://tpc.googlesyndication.com https://www.google.com",
           "object-src 'none'",
