@@ -316,7 +316,7 @@ function cleanOptionText(text?: string | null): string {
 }
 
 // Dedicated Reference Table Viewer component supporting LaTeX Arrays and GFM Tables
-function TableRenderer({ tableContent }: { tableContent?: string | null }) {
+function TableRenderer({ tableContent, lightweight = false }: { tableContent?: string | null; lightweight?: boolean }) {
   if (!tableContent) return null;
   const content = tableContent.trim();
   const isLatex = content.includes('\\begin{') || content.includes('\\hline') || content.startsWith('$$');
@@ -352,7 +352,7 @@ function TableRenderer({ tableContent }: { tableContent?: string | null }) {
     const rows = dataLines.map(parseRow);
 
     return (
-      <div className="w-full overflow-x-auto rounded-2xl border border-white/15 dark:border-white/10 shadow-lg bg-background/50 backdrop-blur-md">
+      <div className={cn("w-full overflow-x-auto rounded-2xl border border-white/15 dark:border-white/10 shadow-lg", lightweight ? "bg-background/85 dark:bg-background/75" : "bg-background/50 backdrop-blur-md")}>
         <table className="w-full text-sm text-left border-collapse">
           <thead>
             <tr className="border-b border-white/15 dark:border-white/10 bg-primary/10 text-foreground font-bold">
@@ -426,16 +426,16 @@ const OptionButton = memo(function OptionButton({
       {/* Letter Box */}
       <div
         className={cn(
-          "w-12 h-12 md:w-14 md:h-14 flex items-center justify-center rounded-2xl font-bold text-base md:text-lg transition-all duration-200 select-none shrink-0 shadow-sm backdrop-blur-xl",
+          "w-12 h-12 md:w-14 md:h-14 flex items-center justify-center rounded-2xl font-bold text-base md:text-lg transition-all duration-200 select-none shrink-0 shadow-sm",
           showFeedback
             ? isCorrectOption
               ? "bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/40 shadow-emerald-500/10"
               : isSelected
                 ? "bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/40 shadow-rose-500/10"
-                : "bg-background/40 dark:bg-background/30 text-muted-foreground border border-white/10 opacity-60"
+                : "bg-background/70 dark:bg-background/60 text-muted-foreground border border-white/10 opacity-60"
             : isSelected
               ? "bg-primary text-primary-foreground border border-primary shadow-md shadow-primary/20 scale-105"
-              : "bg-background/60 dark:bg-background/40 text-foreground border border-white/15 dark:border-white/10 group-hover:border-primary/50 group-hover:bg-primary/10 group-hover:text-primary"
+              : "bg-background/85 dark:bg-background/75 text-foreground border border-white/15 dark:border-white/10 group-hover:border-primary/50 group-hover:bg-primary/15 group-hover:text-primary"
         )}
       >
         {letter}
@@ -444,16 +444,16 @@ const OptionButton = memo(function OptionButton({
       {/* Option Content Box */}
       <div
         className={cn(
-          "flex-1 p-4 md:p-5 rounded-2xl transition-all duration-200 relative overflow-hidden backdrop-blur-xl select-none flex items-center justify-between shadow-sm",
+          "flex-1 p-4 md:p-5 rounded-2xl transition-all duration-200 relative overflow-hidden select-none flex items-center justify-between shadow-sm",
           showFeedback
             ? isCorrectOption
-              ? "bg-emerald-500/15 text-emerald-950 dark:text-emerald-200 border border-emerald-500/50 shadow-md shadow-emerald-500/10 ring-1 ring-emerald-500/30"
+              ? "bg-emerald-500/20 text-emerald-950 dark:text-emerald-200 border border-emerald-500/50 shadow-md shadow-emerald-500/10 ring-1 ring-emerald-500/30"
               : isSelected
-                ? "bg-rose-500/15 text-rose-950 dark:text-rose-200 border border-rose-500/50 shadow-md shadow-rose-500/10 ring-1 ring-rose-500/30"
-                : "bg-background/30 dark:bg-background/20 text-foreground/70 border border-white/10 opacity-60"
+                ? "bg-rose-500/20 text-rose-950 dark:text-rose-200 border border-rose-500/50 shadow-md shadow-rose-500/10 ring-1 ring-rose-500/30"
+                : "bg-background/65 dark:bg-background/55 text-foreground/70 border border-white/10 opacity-60"
             : isSelected
-              ? "bg-primary/15 text-foreground border border-primary/50 shadow-lg shadow-primary/10 ring-2 ring-primary/30"
-              : "bg-background/50 dark:bg-background/40 text-foreground border border-white/15 dark:border-white/10 hover:border-primary/40 hover:bg-background/70 hover:shadow-md"
+              ? "bg-primary/20 text-foreground border border-primary/50 shadow-lg shadow-primary/10 ring-2 ring-primary/30"
+              : "bg-background/80 dark:bg-background/70 text-foreground border border-white/15 dark:border-white/10 hover:border-primary/40 hover:bg-background/90 dark:hover:bg-background/80 hover:shadow-md"
         )}
       >
         <span className="text-base md:text-lg font-medium leading-relaxed flex-1">
@@ -1069,10 +1069,21 @@ export default function QuizInterface({
     }
   }, [currentQuestion, currentStep, userAnswers, answerRevealed, selectedMode]);
 
-  // GradientWaves Background Component Wrapper (Full-page, non-interactive, theme-adapted, consistent rich saturation)
-  const BackgroundWaves = (
+  // Keep the one-second timer from recreating the background element, and
+  // keep KaTeX question rendering stable between timer ticks.
+  const currentQuestionContent = useMemo(
+    () => formatTextWithLatex(questions[currentQuestion]?.question),
+    [questions, currentQuestion]
+  );
+
+  // GradientWaves Background Component Wrapper (Full-page, non-interactive, theme-adapted, consistent rich saturation).
+  // Solving is static by default for every user: no continuous WebGL/RAF work
+  // behind the question, even when battery/power saver is off. Setup, results,
+  // and review keep the capped animated background unless settings disable it.
+  const BackgroundWaves = useMemo(() => (
     <div className="fixed inset-0 w-full h-full pointer-events-none z-0 overflow-hidden select-none">
       <GradientWaves
+        animated={currentStep !== "quiz"}
         horizonColor={waveColors.horizon}
         waveColor={waveColors.wave}
         crestColor={waveColors.crest}
@@ -1091,13 +1102,14 @@ export default function QuizInterface({
         opacity={isDark ? 0.9 : 0.8}
         mouseInteraction={false}
         parallaxStrength={0}
-        grain
-        grainIntensity={0.02}
+        // Animated per-pixel grain is invisible under the glass cards but
+        // keeps the full-screen shader doing extra work every frame.
+        grain={false}
       />
       {/* Light ambient glass tint - constant uniform saturation and tone */}
       <div className="absolute inset-0 bg-background/25 dark:bg-background/40 pointer-events-none" />
     </div>
-  );
+  ), [currentStep, isDark, isWarpingToQuiz, waveColors.crest, waveColors.horizon, waveColors.wave]);
 
   // Creative 3D Quantum Cyber-Warp Transition Portal Overlay (GPU-Accelerated & Mobile-Optimized)
   const QuantumWarpPortal = (
@@ -1520,11 +1532,11 @@ export default function QuizInterface({
             if (!open) setConfirmExitCheckbox(false);
           }}
         >
-          <DialogContent className="bg-background/95 backdrop-blur-2xl border border-white/15 dark:border-white/10 max-w-md w-[92vw] sm:w-full rounded-3xl p-6 sm:p-7 shadow-2xl overflow-hidden">
+          <DialogContent disableBackdropBlur className="bg-background/95 border border-white/15 dark:border-white/10 max-w-md w-[92vw] sm:w-full rounded-3xl p-6 sm:p-7 shadow-xl overflow-hidden">
             <DialogHeader className="space-y-3">
               <DialogTitle className="text-xl sm:text-2xl font-black flex items-center gap-3 text-rose-500">
                 <div className="w-10 h-10 rounded-2xl flex items-center justify-center bg-rose-500/10 text-rose-500 shrink-0">
-                  <AlertCircle className="w-6 h-6 animate-pulse" />
+                  <AlertCircle className="w-6 h-6" />
                 </div>
                 <span>Exit Current Session?</span>
               </DialogTitle>
@@ -1587,7 +1599,7 @@ export default function QuizInterface({
               variant="ghost"
               size="icon"
               onClick={() => setShowExitConfirm(true)}
-              className="rounded-full h-11 w-11 border border-rose-500/20 bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 backdrop-blur-md shadow-sm transition-all"
+              className="rounded-full h-11 w-11 border border-rose-500/20 bg-background/85 dark:bg-background/75 hover:bg-rose-500/20 text-rose-500 shadow-sm transition-all"
             >
               <span className="text-lg font-bold">✖</span>
             </Button>
@@ -1613,7 +1625,7 @@ export default function QuizInterface({
                   borderRadius: isIslandExpanded ? 24 : 32,
                 }}
                 transition={{ type: "spring", stiffness: 400, damping: 30 }}
-                className="relative z-10 bg-background/80 dark:bg-background/70 backdrop-blur-2xl border border-white/15 dark:border-white/10 shadow-2xl cursor-pointer overflow-hidden flex flex-col"
+                className="relative z-10 bg-background/90 dark:bg-background/85 border border-white/15 dark:border-white/10 shadow-xl cursor-pointer overflow-hidden flex flex-col"
               >
                 {/* Collapsed Pill */}
                 <motion.div
@@ -1632,7 +1644,7 @@ export default function QuizInterface({
 
                   {selectedDuration > 0 ? (
                     <div className="flex items-center gap-1.5 text-primary">
-                      <Clock className="w-4 h-4 animate-pulse" />
+                      <Clock className="w-4 h-4" />
                       <span className="font-mono text-sm font-bold tracking-wider">
                         {formatTime(timeLeft)}
                       </span>
@@ -1693,7 +1705,7 @@ export default function QuizInterface({
               variant="ghost"
               size="icon"
               onClick={() => setShowCalculator(!showCalculator)}
-              className="rounded-full h-11 w-11 border border-white/15 dark:border-white/10 bg-background/50 hover:bg-background/80 text-foreground backdrop-blur-md shadow-sm transition-all"
+              className="rounded-full h-11 w-11 border border-white/15 dark:border-white/10 bg-background/85 dark:bg-background/75 hover:bg-background/95 text-foreground shadow-sm transition-all"
             >
               <CalculatorIcon className="w-5 h-5 text-primary" />
             </Button>
@@ -1715,7 +1727,7 @@ export default function QuizInterface({
                 <motion.div
                   animate={shakeCard ? { x: [-6, 6, -6, 6, -3, 3, 0] } : {}}
                   transition={{ duration: 0.4 }}
-                  className="bg-background/40 dark:bg-background/30 backdrop-blur-2xl border border-white/15 dark:border-white/10 shadow-2xl rounded-3xl md:rounded-[2.5rem] p-6 md:p-10 relative overflow-hidden"
+                  className="bg-background/80 dark:bg-background/75 border border-white/15 dark:border-white/10 shadow-xl rounded-3xl md:rounded-[2.5rem] p-6 md:p-10 relative overflow-hidden"
                 >
                   {/* Question Header & Type Pills */}
                   <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
@@ -1762,7 +1774,7 @@ export default function QuizInterface({
                   {/* Question Text */}
                   <div className="mb-8">
                     <h2 className="text-xl md:text-2xl lg:text-3xl font-black text-foreground tracking-tight leading-relaxed">
-                      {formatTextWithLatex(currentQ?.question)}
+                      {currentQuestionContent}
                     </h2>
                   </div>
 
@@ -1796,10 +1808,10 @@ export default function QuizInterface({
                       initial={{ opacity: 0, scale: 0.96 }}
                       animate={{ opacity: 1, scale: 1 }}
                       className={cn(
-                        "mt-6 p-4 sm:p-6 rounded-3xl backdrop-blur-2xl relative overflow-hidden border shadow-xl flex flex-col gap-4",
+                        "mt-6 p-4 sm:p-6 rounded-3xl relative overflow-hidden border shadow-lg flex flex-col gap-4",
                         isCorrect
-                          ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-950 dark:text-emerald-200"
-                          : "bg-rose-500/15 border-rose-500/40 text-rose-950 dark:text-rose-200"
+                          ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-950 dark:text-emerald-200"
+                          : "bg-rose-500/20 border-rose-500/40 text-rose-950 dark:text-rose-200"
                       )}
                     >
                       {/* Top Header Row: Mascot + Status Title + Streak */}
@@ -1865,7 +1877,7 @@ export default function QuizInterface({
 
           {/* Floating Bottom Control Dock */}
           <div className="relative z-30 max-w-4xl mx-auto w-full pt-2">
-            <div className="bg-background/60 dark:bg-background/40 backdrop-blur-2xl border border-white/15 dark:border-white/10 rounded-full px-5 py-3 shadow-2xl flex items-center justify-between">
+            <div className="bg-background/90 dark:bg-background/80 border border-white/15 dark:border-white/10 rounded-full px-5 py-3 shadow-xl flex items-center justify-between">
               {enableNavigation ? (
                 <Button
                   variant="ghost"
@@ -1917,14 +1929,14 @@ export default function QuizInterface({
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-md p-4"
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
               onClick={() => setShowCalculator(false)}
             >
               <motion.div
                 initial={{ scale: 0.9, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
                 exit={{ scale: 0.9, opacity: 0 }}
-                className="w-full max-w-md bg-background/90 backdrop-blur-2xl border border-white/15 dark:border-white/10 rounded-3xl p-6 shadow-2xl"
+                className="w-full max-w-md bg-background/95 border border-white/15 dark:border-white/10 rounded-3xl p-6 shadow-xl"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="flex items-center justify-between mb-4 pb-3 border-b border-white/10">
@@ -1949,7 +1961,7 @@ export default function QuizInterface({
 
         {/* Image Dialog */}
         <ImageDialog open={showImageDialog} onOpenChange={setShowImageDialog}>
-          <ImageDialogContent className="bg-background/90 backdrop-blur-2xl border border-white/15 dark:border-white/10 max-w-4xl rounded-3xl p-6">
+          <ImageDialogContent disableBackdropBlur className="bg-background/95 border border-white/15 dark:border-white/10 max-w-4xl rounded-3xl p-6">
             <div className="flex justify-between items-center mb-4">
               <h3 className="text-lg font-bold">Code Reference</h3>
             </div>
@@ -1971,7 +1983,7 @@ export default function QuizInterface({
 
         {/* Table Reference Modal Dialog */}
         <Dialog open={showTableDialog} onOpenChange={setShowTableDialog}>
-          <DialogContent className="bg-background/95 dark:bg-background/90 backdrop-blur-2xl border border-white/15 dark:border-white/10 max-w-3xl rounded-3xl p-6 sm:p-8 shadow-2xl overflow-hidden">
+          <DialogContent disableBackdropBlur className="bg-background/95 dark:bg-background/90 border border-white/15 dark:border-white/10 max-w-3xl rounded-3xl p-6 sm:p-8 shadow-xl overflow-hidden">
             <DialogHeader className="flex flex-row items-center justify-between pb-4 border-b border-white/10 space-y-0">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-2xl bg-primary/15 text-primary flex items-center justify-center border border-primary/25">
@@ -1987,7 +1999,7 @@ export default function QuizInterface({
             </DialogHeader>
 
             <div className="my-4 max-h-[65vh] overflow-y-auto pr-1">
-              <TableRenderer tableContent={currentTable} />
+              <TableRenderer tableContent={currentTable} lightweight />
             </div>
 
             <div className="pt-3 border-t border-white/10 flex justify-end">

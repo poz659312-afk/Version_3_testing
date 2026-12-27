@@ -1,5 +1,10 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Renderer, Program, Mesh, Triangle } from 'ogl';
+import {
+  getGradientWavesDpr,
+  shouldAnimateGradientWaves,
+  shouldRenderGradientWavesFrame,
+} from '@/lib/gradient-waves-performance';
 import './GradientWaves.css';
 
 export type GradientWavesDetail = 'low' | 'medium' | 'high';
@@ -25,6 +30,8 @@ export interface GradientWavesProps {
   parallaxStrength?: number;
   grain?: boolean;
   grainIntensity?: number;
+  /** Set false for surfaces that should use the static fallback by default. */
+  animated?: boolean;
   className?: string;
 }
 
@@ -193,14 +200,49 @@ const GradientWaves: React.FC<GradientWavesProps> = ({
   parallaxStrength = 0.5,
   grain = true,
   grainIntensity = 0.03,
+  animated = true,
   className = ''
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const enableMouseRef = useRef<boolean>(mouseInteraction);
+  // Start from the static fallback until browser settings are known. This
+  // avoids briefly starting WebGL for users who opted out of animation.
+  const [settingsAllowAnimation, setSettingsAllowAnimation] = useState(false);
+  const animationEnabled = shouldAnimateGradientWaves({
+    // The settings effect below is the source of truth for user preferences;
+    // this derived value only combines it with the caller's surface request.
+    backgroundAnimation: settingsAllowAnimation ? 'true' : 'false',
+    performanceMode: null,
+    prefersReducedMotion: false,
+    animationRequested: animated,
+  });
+
+  useEffect(() => {
+    const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const syncSettings = () => {
+      setSettingsAllowAnimation(
+        shouldAnimateGradientWaves({
+          backgroundAnimation: localStorage.getItem('chameleon_bg_animation'),
+          performanceMode: localStorage.getItem('chameleon_perf_mode'),
+          prefersReducedMotion: reducedMotionQuery.matches,
+        })
+      );
+    };
+
+    syncSettings();
+    window.addEventListener('chameleon_visual_settings_changed', syncSettings);
+    window.addEventListener('storage', syncSettings);
+    reducedMotionQuery.addEventListener('change', syncSettings);
+    return () => {
+      window.removeEventListener('chameleon_visual_settings_changed', syncSettings);
+      window.removeEventListener('storage', syncSettings);
+      reducedMotionQuery.removeEventListener('change', syncSettings);
+    };
+  }, []);
 
   useEffect(() => {
     const container = containerRef.current;
-    if (!container || !isWebGLSupported()) return;
+    if (!container || !animationEnabled || !isWebGLSupported()) return;
 
     let renderer: InstanceType<typeof Renderer>;
     let gl: any;
@@ -209,15 +251,15 @@ const GradientWaves: React.FC<GradientWavesProps> = ({
     let mesh: InstanceType<typeof Mesh>;
 
     try {
-      // Use mobile-optimized dpr for silky smooth background shader rendering (60+ FPS)
-      const isMobile = window.innerWidth < 768;
+      // This is a slow ambient background, so render the raymarched shader
+      // below CSS resolution and let the browser upscale it smoothly.
       renderer = new Renderer({
         webgl: 2,
         alpha: true,
         premultipliedAlpha: false,
         antialias: false,
-        dpr: Math.min(window.devicePixelRatio || 1, isMobile ? 0.85 : 1.0),
-        powerPreference: 'high-performance'
+        dpr: getGradientWavesDpr(window.innerWidth, window.devicePixelRatio || 1),
+        powerPreference: 'low-power'
       });
 
       gl = renderer.gl;
@@ -228,6 +270,8 @@ const GradientWaves: React.FC<GradientWavesProps> = ({
       canvas.style.width = '100%';
       canvas.style.height = '100%';
       canvas.style.display = 'block';
+      canvas.style.position = 'relative';
+      canvas.style.zIndex = '1';
       container.appendChild(canvas);
 
       const geometry = new Triangle(gl);
@@ -311,6 +355,7 @@ const GradientWaves: React.FC<GradientWavesProps> = ({
     let raf = 0;
     let isVisible = true;
     let isPageVisible = !document.hidden;
+    let lastRenderedAt = 0;
     const t0 = performance.now();
 
     const loop = (t: number) => {
@@ -318,17 +363,23 @@ const GradientWaves: React.FC<GradientWavesProps> = ({
         raf = 0;
         return;
       }
-      (program.uniforms.iTime as { value: number }).value = (t - t0) * 0.001;
-      if (enableMouseRef.current) {
-        const tx = targetMouse[0];
-        const ty = targetMouse[1];
-        currentMouse[0] += 0.05 * (tx - currentMouse[0]);
-        currentMouse[1] += 0.05 * (ty - currentMouse[1]);
-        const m = (program.uniforms.uMouse as { value: Float32Array }).value;
-        m[0] = currentMouse[0];
-        m[1] = currentMouse[1];
+
+      // Keep the vsync callback (cheap) but only run the full-screen
+      // raymarching shader at the capped ambient frame rate.
+      if (shouldRenderGradientWavesFrame(lastRenderedAt, t)) {
+        lastRenderedAt = t;
+        (program.uniforms.iTime as { value: number }).value = (t - t0) * 0.001;
+        if (enableMouseRef.current) {
+          const tx = targetMouse[0];
+          const ty = targetMouse[1];
+          currentMouse[0] += 0.05 * (tx - currentMouse[0]);
+          currentMouse[1] += 0.05 * (ty - currentMouse[1]);
+          const m = (program.uniforms.uMouse as { value: Float32Array }).value;
+          m[0] = currentMouse[0];
+          m[1] = currentMouse[1];
+        }
+        renderer.render({ scene: mesh });
       }
-      renderer.render({ scene: mesh });
       raf = requestAnimationFrame(loop);
     };
 
@@ -374,7 +425,10 @@ const GradientWaves: React.FC<GradientWavesProps> = ({
         gl?.getExtension('WEBGL_lose_context')?.loseContext();
       } catch {}
     };
-  }, []);
+    // Initial uniforms are read on (re)creation; later prop changes are
+    // applied by the uniform-sync effect below without rebuilding WebGL.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [animationEnabled]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -441,7 +495,20 @@ const GradientWaves: React.FC<GradientWavesProps> = ({
     parallaxStrength
   ]);
 
-  return <div ref={containerRef} className={`gradient-waves-container ${className}`.trim()} />;
+  return (
+    <div ref={containerRef} className={`gradient-waves-container ${className}`.trim()}>
+      {/* Static fallback: shown before WebGL starts, while actively solving,
+          when animation is disabled by settings, and if WebGL is unavailable. */}
+      <div
+        aria-hidden="true"
+        className="gradient-waves-static-fallback"
+        style={{
+          background: `radial-gradient(ellipse 90% 65% at 50% 115%, ${crestColor} 0%, transparent 55%), linear-gradient(180deg, ${horizonColor} 0%, ${waveColor} 58%, ${horizonColor} 100%)`,
+          opacity,
+        }}
+      />
+    </div>
+  );
 };
 
 export default GradientWaves;
