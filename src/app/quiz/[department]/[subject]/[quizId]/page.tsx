@@ -12,7 +12,7 @@ export default function QuizPage() {
   const params = useParams()
   const router = useRouter()
   const [quizData, setQuizData] = useState<any>(null)
-  const [levelNum, setLevelNum] = useState<string | null>(null)
+  const [exitUrl, setExitUrl] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -43,7 +43,7 @@ export default function QuizPage() {
           setError("Quiz not found")
           return
         }
-        setLevelNum(result.levelKey)
+        setExitUrl(result.exitUrl)
         setQuizData(result.quiz)
       })
       .catch((err) => {
@@ -58,8 +58,8 @@ export default function QuizPage() {
     if (params.department === "ai") {
       const backLink = localStorage.getItem("ai-quiz-back-link") || "/drive"
       router.push(backLink)
-    } else if (levelNum) {
-      router.push(`/specialization/${params.department}/${levelNum}/${params.subject}`)
+    } else if (exitUrl) {
+      router.push(exitUrl)
     } else {
       router.push(`/specialization`)
     }
