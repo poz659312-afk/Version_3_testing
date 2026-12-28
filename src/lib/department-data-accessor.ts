@@ -60,12 +60,27 @@ export async function findQuiz(departmentSlug: string, subjectId: string, quizId
     if (data) {
       const mod = await getDepartmentModule()
       const deptName = mod.departmentData[departmentSlug]?.name || departmentSlug
-      
-      let subjectName = subjectId
+
+      // Elective quizzes are filed under a numeric level in the database,
+      // but their subject pages live under program-electives /
+      // faculty-electives, so resolve the subject source for the exit URL.
+      const { resolveQuizSubject } = await import('@/lib/quiz-subject-options')
+      const { buildQuizExitUrl, canonicalizeQuizSubjectId, quizSubjectRouteSegment } =
+        await import('@/lib/quiz-exit-url')
+      const canonicalSubjectId = canonicalizeQuizSubjectId(
+        data.subject_id || subjectId
+      )
+      const resolvedSubject = resolveQuizSubject(
+        departmentSlug,
+        Number(data.level_num),
+        canonicalSubjectId
+      )
+
+      let subjectName = resolvedSubject?.subject.name ?? canonicalSubjectId
       const dept = mod.departmentData[departmentSlug]
-      if (dept) {
+      if (!resolvedSubject && dept) {
         for (const level of Object.values(dept.levels)) {
-          const subj = [...level.subjects.term1, ...level.subjects.term2].find(s => s.id === subjectId)
+          const subj = [...level.subjects.term1, ...level.subjects.term2].find(s => s.id === canonicalSubjectId)
           if (subj) {
             subjectName = subj.name
             break
@@ -83,7 +98,13 @@ export async function findQuiz(departmentSlug: string, subjectId: string, quizId
           subjectName,
           departmentName: deptName,
         },
-        levelKey: String(data.level_num),
+        levelKey: quizSubjectRouteSegment(resolvedSubject?.source, data.level_num),
+        exitUrl: buildQuizExitUrl({
+          departmentSlug,
+          subjectId: data.subject_id || subjectId,
+          levelNum: data.level_num,
+          source: resolvedSubject?.source,
+        }),
       }
     }
   } catch (dbErr) {
@@ -101,6 +122,7 @@ export async function findQuiz(departmentSlug: string, subjectId: string, quizId
     if (subject?.materials?.quizzes) {
       const quiz = subject.materials.quizzes.find((q: any) => q.id === quizId)
       if (quiz) {
+        const { buildQuizExitUrl } = await import('@/lib/quiz-exit-url')
         return {
           quiz: {
             ...quiz,
@@ -108,6 +130,12 @@ export async function findQuiz(departmentSlug: string, subjectId: string, quizId
             departmentName: dept.name,
           },
           levelKey,
+          exitUrl: buildQuizExitUrl({
+            departmentSlug,
+            subjectId,
+            levelNum: levelKey,
+            source: 'core',
+          }),
         }
       }
     }
