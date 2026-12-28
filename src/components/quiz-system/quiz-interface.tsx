@@ -82,6 +82,251 @@ const durations = [
   { label: "Unlimited", value: 0, icon: InfinityIcon, description: "No Time Limit" },
 ];
 
+// Quiz points: 10 per correct answer, plus a max-streak bonus of
+// +2% per question in the longest correct streak, capped at +40%.
+function calculateQuizPoints(correctAnswers: number, maxStreak: number) {
+  const basePoints = correctAnswers * 10;
+  const streakBonusPercent = Math.min(maxStreak, 20) * 2;
+  const totalPoints = Math.round(basePoints * (1 + streakBonusPercent / 100));
+  return {
+    basePoints,
+    streakBonusPercent,
+    streakBonusPoints: totalPoints - basePoints,
+    totalPoints,
+  };
+}
+
+// Temporary exam-season event. Edit these two dates for a future finals
+// window; outside it, the whole points-boost panel disappears again.
+// Africa/Cairo is UTC+2 during this winter window, and the end is exclusive,
+// so the boost stays live through the last final on 2027-01-11.
+const EXAM_SEASON_BOOST_START_MS = Date.parse("2026-12-28T00:00:00+02:00");
+const EXAM_SEASON_BOOST_END_MS = Date.parse("2027-01-12T00:00:00+02:00");
+
+function isExamSeasonBoostActive(now = Date.now()) {
+  return now >= EXAM_SEASON_BOOST_START_MS && now < EXAM_SEASON_BOOST_END_MS;
+}
+
+type QuizPointsBreakdown = ReturnType<typeof calculateQuizPoints>;
+type PointsBoostPhase = "base" | "anticipation" | "boost" | "done";
+
+// Exam-season-only animated counter: base points count up in amber, pause,
+// then the streak multiplier lands suddenly and the number surges to the
+// final total in light violet with a power ring and sparks. Reduced-motion,
+// Power Save, and animated-background-off users get the final violet total
+// immediately, with no counting or shockwave.
+function ExamSeasonPointsBoost({
+  points,
+  maxStreak,
+}: {
+  points: QuizPointsBreakdown;
+  maxStreak: number;
+}) {
+  const [isActive, setIsActive] = useState<boolean | null>(null);
+  const [phase, setPhase] = useState<PointsBoostPhase>("base");
+  const [displayPoints, setDisplayPoints] = useState(0);
+
+  useEffect(() => {
+    if (!isExamSeasonBoostActive()) {
+      setIsActive(false);
+      return;
+    }
+    setIsActive(true);
+
+    const motionAllowed =
+      !window.matchMedia("(prefers-reduced-motion: reduce)").matches &&
+      localStorage.getItem("chameleon_perf_mode") !== "power-save" &&
+      localStorage.getItem("chameleon_bg_animation") !== "false";
+
+    if (!motionAllowed || points.totalPoints === 0) {
+      setDisplayPoints(points.totalPoints);
+      setPhase("done");
+      return;
+    }
+
+    let rafId = 0;
+    const timeoutIds: number[] = [];
+    const later = (fn: () => void, ms: number) => {
+      timeoutIds.push(window.setTimeout(fn, ms));
+    };
+    const countTo = (
+      from: number,
+      to: number,
+      durationMs: number,
+      onDone: () => void
+    ) => {
+      const startedAt = performance.now();
+      const tick = (now: number) => {
+        const progress = Math.min((now - startedAt) / durationMs, 1);
+        const eased = 1 - Math.pow(1 - progress, 3);
+        setDisplayPoints(Math.round(from + (to - from) * eased));
+        if (progress < 1) {
+          rafId = requestAnimationFrame(tick);
+        } else {
+          onDone();
+        }
+      };
+      rafId = requestAnimationFrame(tick);
+    };
+
+    setDisplayPoints(0);
+    setPhase("base");
+    // Let the results card settle, count the base, hold a beat of
+    // anticipation, then the multiplier hits and the total surges.
+    later(() => {
+      countTo(0, points.basePoints, 900, () => {
+        setPhase("anticipation");
+        later(() => {
+          setPhase("boost");
+          countTo(points.basePoints, points.totalPoints, 650, () => {
+            setPhase("done");
+          });
+        }, 380);
+      });
+    }, 300);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      timeoutIds.forEach((id) => window.clearTimeout(id));
+    };
+  }, [points.basePoints, points.totalPoints]);
+
+  if (!isActive) return null;
+
+  const boosted = phase === "boost" || phase === "done";
+  const multiplier = (1 + points.streakBonusPercent / 100).toFixed(2);
+
+  return (
+    <div
+      className={cn(
+        "relative mx-auto mt-2 max-w-xl overflow-hidden rounded-2xl border p-4 backdrop-blur-md transition-colors duration-500 md:p-5",
+        boosted
+          ? "border-violet-400/50 bg-violet-500/15 shadow-[0_0_36px_rgba(167,139,250,0.35)]"
+          : "border-amber-500/25 bg-amber-500/10"
+      )}
+    >
+      {/* Power shockwave when the streak multiplier lands */}
+      {phase === "boost" && (
+        <>
+          <motion.div
+            aria-hidden
+            initial={{ scale: 0.55, opacity: 0.75 }}
+            animate={{ scale: 1.9, opacity: 0 }}
+            transition={{ duration: 0.7, ease: "easeOut" }}
+            className="pointer-events-none absolute right-10 top-8 h-28 w-28 rounded-full border-2 border-violet-300/80"
+          />
+          {[
+            { x: -34, y: -22 },
+            { x: 30, y: -28 },
+            { x: -42, y: 8 },
+            { x: 40, y: 12 },
+            { x: -18, y: 30 },
+            { x: 20, y: 32 },
+          ].map((spark, i) => (
+            <motion.span
+              key={i}
+              aria-hidden
+              initial={{ x: 0, y: 0, opacity: 1, scale: 1 }}
+              animate={{ x: spark.x, y: spark.y, opacity: 0, scale: 0.4 }}
+              transition={{ duration: 0.65, ease: "easeOut" }}
+              className="pointer-events-none absolute right-16 top-14 h-1.5 w-1.5 rounded-full bg-violet-300 shadow-[0_0_8px_rgba(196,181,253,0.95)]"
+            />
+          ))}
+        </>
+      )}
+
+      <div className="relative flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3 text-left">
+          <div
+            className={cn(
+              "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors duration-500",
+              boosted
+                ? "bg-violet-400/25 text-violet-300"
+                : "bg-amber-500/20 text-amber-500"
+            )}
+          >
+            <Zap className="h-5 w-5" />
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                Quiz Points
+              </span>
+              <span className="rounded-full border border-violet-400/50 bg-violet-500/20 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-violet-600 dark:text-violet-300">
+                Exam Season Boost
+              </span>
+            </div>
+            <div className="mt-0.5 text-xs font-medium text-muted-foreground">
+              Limited-time finals event · 10 pts per correct answer
+            </div>
+          </div>
+        </div>
+
+        <div className="relative shrink-0 text-right">
+          <span className="sr-only">
+            {points.totalPoints} quiz points, including a {points.streakBonusPercent}% max streak bonus
+          </span>
+          <motion.div
+            aria-hidden
+            animate={
+              phase === "boost"
+                ? { scale: [1, 1.22, 1.05] }
+                : { scale: boosted ? 1.05 : 1 }
+            }
+            transition={{ duration: 0.55, ease: "easeOut" }}
+            className={cn(
+              "text-4xl font-black tabular-nums transition-colors duration-300 md:text-5xl",
+              boosted
+                ? "text-violet-500 drop-shadow-[0_0_14px_rgba(167,139,250,0.75)] dark:text-violet-300"
+                : "text-amber-500"
+            )}
+          >
+            {displayPoints.toLocaleString()}
+          </motion.div>
+          <AnimatePresence>
+            {(phase === "anticipation" || boosted) && (
+              <motion.div
+                key="streak-multiplier"
+                initial={{ opacity: 0, scale: 0.6, y: 6 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                transition={{ type: "spring", stiffness: 420, damping: 16 }}
+                className="mt-1 inline-block rounded-full bg-violet-500 px-2.5 py-0.5 text-xs font-black tabular-nums text-white shadow-[0_0_16px_rgba(167,139,250,0.8)]"
+              >
+                🔥 {maxStreak} streak ×{multiplier}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </div>
+
+      <div className="relative mt-4 grid grid-cols-2 gap-3 text-left">
+        <div className="rounded-xl bg-background/40 p-3">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+            Base Points
+          </div>
+          <div className="mt-1 text-lg font-black tabular-nums text-foreground">
+            {points.basePoints.toLocaleString()}
+          </div>
+        </div>
+        <div className="rounded-xl bg-background/40 p-3">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+            Max Streak Bonus
+          </div>
+          <div
+            className={cn(
+              "mt-1 text-lg font-black tabular-nums transition-colors duration-500",
+              boosted ? "text-violet-500 dark:text-violet-300" : "text-amber-500"
+            )}
+          >
+            +{points.streakBonusPercent}% (+{points.streakBonusPoints.toLocaleString()} pts)
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 const quizModes = [
   {
     id: "instant",
@@ -913,6 +1158,7 @@ export default function QuizInterface({
       mode: selectedMode,
       duration: selectedDuration,
       maxCombo: finalMaxCombo,
+      points: calculateQuizPoints(finalScore, finalMaxCombo).totalPoints,
     };
 
     localStorage.setItem(
@@ -1030,6 +1276,7 @@ export default function QuizInterface({
         mode: selectedMode,
         duration: selectedDuration,
         maxCombo: calculatedMaxCombo,
+        points: calculateQuizPoints(correctAnswers, calculatedMaxCombo).totalPoints,
       };
       localStorage.setItem(`quiz_${quizData.id}_result`, JSON.stringify(quizResult));
       saveScoreToSupabase(correctAnswers, "timed-out");
@@ -2030,6 +2277,7 @@ export default function QuizInterface({
     }
 
     const isPassing = percentage >= 60;
+    const quizPoints = calculateQuizPoints(score, maxCombo);
 
     return (
       <>
@@ -2156,6 +2404,9 @@ export default function QuizInterface({
                   </div>
                 </div>
               </div>
+
+              {/* Exam-season points boost (hidden outside the finals window) */}
+              <ExamSeasonPointsBoost points={quizPoints} maxStreak={maxCombo} />
 
               {/* Action Buttons */}
               <div className="flex flex-col sm:flex-row items-center justify-center gap-3.5 mt-8 max-w-xl mx-auto">
