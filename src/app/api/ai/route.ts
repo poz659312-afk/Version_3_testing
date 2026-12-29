@@ -519,44 +519,50 @@ CRITICAL RULES:
         let lastModel = 'gemini-2.5-flash';
 
         for (let i = 0; i < examChunks.length; i++) {
-          const chunkText = examChunks[i];
-          const chunkMessages = [
-            { role: "system", content: examSolverSystemPrompt },
-            {
-              role: "user",
-              content: `Exam: "${metadata.name || 'Exam Paper'}" (Part ${i + 1} of ${examChunks.length})\n\nContent:\n${chunkText}\n\nIMPORTANT: Parse and solve EVERY question in this segment in ${language}. Keep explanations mathematically sound but concise so all questions are included. Output valid JSON.`
+          let chunkQuestions: any[] = [];
+          // One retry only when the model returned zero questions: that is
+          // sometimes a one-off empty/invalid-JSON response on a readable
+          // exam, and a second attempt saves the student re-uploading.
+          for (let attempt = 0; attempt < 2 && chunkQuestions.length === 0; attempt++) {
+            const chunkText = examChunks[i];
+            const chunkMessages = [
+              { role: "system", content: examSolverSystemPrompt },
+              {
+                role: "user",
+                content: `${attempt === 1 ? 'RETRY: the previous response contained no questions. Extract every question you can find, even if formatting is imperfect.\n\n' : ''}Exam: "${metadata.name || 'Exam Paper'}" (Part ${i + 1} of ${examChunks.length})\n\nContent:\n${chunkText}\n\nIMPORTANT: Parse and solve EVERY question in this segment in ${language}. Keep explanations mathematically sound but concise so all questions are included. Output valid JSON.`
+              }
+            ];
+
+            const solverResponse = await marlineRouter.executeGenerateWithFallback(
+              {
+                messages: chunkMessages as any,
+                responseFormat: { type: 'json_object' },
+                maxTokens: 6000,
+                temperature: 0.1,
+              },
+              {
+                task: 'quiz',
+                inputTokens: estimateTokens(JSON.stringify(chunkMessages)),
+                desiredOutputTokens: 6000,
+                requiresJsonMode: true,
+                preferredProvider: 'google', // Google Gemini has 1M context + 8k output tokens
+              }
+            );
+
+            lastProvider = solverResponse.provider;
+            lastModel = solverResponse.model;
+            totalSolverTokens += solverResponse.usage?.totalTokens
+              || (estimateTokens(JSON.stringify(chunkMessages)) + estimateTokens(solverResponse.content || ''));
+
+            const rawContent = solverResponse.content || "";
+            const parsed = safeJsonParseWithRepair<any>(rawContent, { examTitle: detectedExamTitle, questions: [] });
+            if (parsed.examTitle && parsed.examTitle !== 'Solved Exam') {
+              detectedExamTitle = parsed.examTitle;
             }
-          ];
 
-          const solverResponse = await marlineRouter.executeGenerateWithFallback(
-            {
-              messages: chunkMessages as any,
-              responseFormat: { type: 'json_object' },
-              maxTokens: 6000,
-              temperature: 0.1,
-            },
-            {
-              task: 'quiz',
-              inputTokens: estimateTokens(JSON.stringify(chunkMessages)),
-              desiredOutputTokens: 6000,
-              requiresJsonMode: true,
-              preferredProvider: 'google', // Google Gemini has 1M context + 8k output tokens
-            }
-          );
-
-          lastProvider = solverResponse.provider;
-          lastModel = solverResponse.model;
-          totalSolverTokens += solverResponse.usage?.totalTokens
-            || (estimateTokens(JSON.stringify(chunkMessages)) + estimateTokens(solverResponse.content || ''));
-
-          const rawContent = solverResponse.content || "";
-          const parsed = safeJsonParseWithRepair<any>(rawContent, { examTitle: detectedExamTitle, questions: [] });
-          if (parsed.examTitle && parsed.examTitle !== 'Solved Exam') {
-            detectedExamTitle = parsed.examTitle;
+            chunkQuestions = Array.isArray(parsed) ? parsed : (parsed.questions || []);
+            console.log(`[Exam Solver] Chunk ${i + 1}/${examChunks.length}: input=${chunkText.length} chars, provider=${solverResponse.provider}, model=${solverResponse.model}, rawOutput=${rawContent.length} chars, questions=${chunkQuestions.length}`);
           }
-
-          const chunkQuestions = Array.isArray(parsed) ? parsed : (parsed.questions || []);
-          console.log(`[Exam Solver] Chunk ${i + 1}/${examChunks.length}: input=${chunkText.length} chars, provider=${solverResponse.provider}, model=${solverResponse.model}, rawOutput=${rawContent.length} chars, questions=${chunkQuestions.length}`);
           allSolvedQuestions.push(...chunkQuestions);
         }
 
@@ -603,8 +609,16 @@ CRITICAL RULES:
           }
         });
       } catch (err: any) {
+        const message = err?.message || String(err);
+        // Unreadable / question-less documents are an expected input
+        // failure, not a server fault: warn + 422 so they stop paging as
+        // runtime errors. Genuine provider/server failures stay 502.
+        if (message.startsWith('Could not extract distinct questions') || message.startsWith('Could not read any text')) {
+          console.warn('[Exam Solver] No questions extracted:', message);
+          return NextResponse.json({ error: message }, { status: 422 });
+        }
         console.error('[Exam Solver] Error solving exam:', err);
-        return NextResponse.json({ error: `Failed to solve exam: ${err.message || String(err)}` }, { status: 502 });
+        return NextResponse.json({ error: `Failed to solve exam: ${message}` }, { status: 502 });
       }
     }
 
