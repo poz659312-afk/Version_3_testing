@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { google } from 'googleapis'
 import { checkRateLimit, getRequestIdentifier, RateLimitTier } from '@/lib/rate-limit'
+import { getServerStudentSession } from '@/lib/auth-server'
 
 const ID_PATTERN = /^[a-zA-Z0-9_-]{5,100}$/
 
@@ -22,6 +23,19 @@ export async function GET(request: NextRequest) {
     const folderId = searchParams.get('folderId')
     const fileId = searchParams.get('fileId')
     const type = searchParams.get('type') // 'info' for single file info
+
+    // Admin manual-refresh / after-upload path only: `fresh=1` bypasses the
+    // CDN cache, but is honored ONLY for a signed-in admin, so normal
+    // student traffic keeps the exact same 5-minute CDN caching and costs
+    // zero extra Drive/API resources. The session check runs only when
+    // fresh=1 is present.
+    let cacheControl = 'public, s-maxage=300, stale-while-revalidate=600'
+    if (searchParams.get('fresh') === '1') {
+      const session = await getServerStudentSession()
+      if (session?.is_admin || session?.is_super_admin) {
+        cacheControl = 'no-store'
+      }
+    }
 
     if (folderId && !ID_PATTERN.test(folderId)) {
       return NextResponse.json({ error: 'Invalid folder identifier format' }, { status: 400 })
@@ -45,9 +59,7 @@ export async function GET(request: NextRequest) {
       })
       
       return NextResponse.json(response.data, {
-        headers: {
-          'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
-        },
+        headers: { 'Cache-Control': cacheControl },
       })
     }
 
@@ -67,13 +79,21 @@ export async function GET(request: NextRequest) {
       includeItemsFromAllDrives: true
     })
     
+    // Natural sort (1, 2, 10 — not 1, 10, 2), folders first. Drive's
+    // orderBy 'folder,name' is lexicographic, so re-sort the returned page
+    // in memory: no extra Drive API calls.
+    const files = [...(response.data.files || [])].sort((a, b) => {
+      const aFolder = a.mimeType?.includes('folder') ? 0 : 1
+      const bFolder = b.mimeType?.includes('folder') ? 0 : 1
+      if (aFolder !== bFolder) return aFolder - bFolder
+      return (a.name || '').localeCompare(b.name || '', undefined, { numeric: true, sensitivity: 'base' })
+    })
+
     return NextResponse.json({
-      files: response.data.files || [],
+      files,
       nextPageToken: response.data.nextPageToken
     }, {
-      headers: {
-        'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
-      },
+      headers: { 'Cache-Control': cacheControl },
     })
     
   } catch (error) {
