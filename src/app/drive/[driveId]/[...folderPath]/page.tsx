@@ -445,7 +445,7 @@ export default function DrivePage() {
     }
   }, [userSession, isAdmin]) // Add dependencies for useCallback
 
-  const fetchFolderContents = useCallback(async (folderId: string, pageToken?: string) => {
+  const fetchFolderContents = useCallback(async (folderId: string, pageToken?: string, forceFresh = false) => {
     try {
       if (!userSession) {
         throw new Error('No user session found')
@@ -454,7 +454,7 @@ export default function DrivePage() {
       const cacheKey = `folder-contents-${folderId}-${pageToken || "initial"}`
       const cached = driveCache.get(cacheKey)
 
-      if (cached && Date.now() - cached.timestamp < CACHE_EXPIRATION) {
+      if (!forceFresh && cached && Date.now() - cached.timestamp < CACHE_EXPIRATION) {
         setFiles(cached.data)
         return
       }
@@ -470,6 +470,13 @@ export default function DrivePage() {
       url = `/api/drive/public-files?folderId=${folderId}`;
       if (pageToken) {
         url += `&pageToken=${pageToken}`;
+      }
+      // Manual refresh / after upload, admins only: bypass the 5-minute CDN
+      // cache so a just-uploaded material appears immediately. The server
+      // re-verifies admin status before honoring fresh=1; everyone else
+      // keeps the cached response, so student traffic costs nothing extra.
+      if (forceFresh && isAdmin) {
+        url += `&fresh=1`;
       }
       response = await fetch(url);
       
@@ -653,18 +660,24 @@ export default function DrivePage() {
       }
     })
     
-    fetchFolderContents(currentFolderId)
+    fetchFolderContents(currentFolderId, undefined, true)
   }
 
   const filteredFiles = useMemo(() => {
     const query = deferredSearchQuery.trim().toLowerCase()
     return [...files]
       .sort((a, b) => {
+        // Folders always first, like Drive itself.
+        const aFolder = a.mimeType.includes("folder") ? 0 : 1
+        const bFolder = b.mimeType.includes("folder") ? 0 : 1
+        if (aFolder !== bFolder) return aFolder - bFolder
+
         let comparison = 0
 
         switch (sortOption) {
           case "name":
-            comparison = a.name.localeCompare(b.name)
+            // Natural sort: 1, 2, 10 — not 1, 10, 2.
+            comparison = a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" })
             break
           case "modified":
             comparison = new Date(a.modifiedTime).getTime() - new Date(b.modifiedTime).getTime()

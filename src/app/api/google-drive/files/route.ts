@@ -125,8 +125,17 @@ export async function GET(request: NextRequest) {
       includeItemsFromAllDrives: true
     })
     
+    // Natural sort (1, 2, 10 — not 1, 10, 2), folders first, matching the
+    // public-files route. In-memory re-sort of the returned page only.
+    const files = [...(response.data.files || [])].sort((a, b) => {
+      const aFolder = a.mimeType?.includes('folder') ? 0 : 1
+      const bFolder = b.mimeType?.includes('folder') ? 0 : 1
+      if (aFolder !== bFolder) return aFolder - bFolder
+      return (a.name || '').localeCompare(b.name || '', undefined, { numeric: true, sensitivity: 'base' })
+    })
+
     return NextResponse.json({
-      files: response.data.files || [],
+      files,
       nextPageToken: response.data.nextPageToken
     })
     

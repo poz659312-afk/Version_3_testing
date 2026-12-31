@@ -436,7 +436,7 @@ export default function DriveRootPage() {
     }
   };
 
-  const fetchDriveFiles = async () => {
+  const fetchDriveFiles = async (forceFresh = false) => {
     try {
       if (!userSession || !actualDriveId) {
         throw new Error("No user session or drive ID found");
@@ -445,7 +445,7 @@ export default function DriveRootPage() {
       // Check cache first
       const cacheKey = getCacheKey.files(actualDriveId, isAdmin);
       const cached = filesCache.get(cacheKey);
-      if (cached) {
+      if (!forceFresh && cached) {
         setFiles(cached);
         return;
       }
@@ -466,6 +466,12 @@ export default function DriveRootPage() {
 
         // Try public API first (works for whitelisted public course folders)
         endpoint = `/api/drive/public-files?folderId=${actualDriveId}`;
+        // Manual refresh / after upload, admins only: bypass the 5-minute
+        // CDN cache so a just-uploaded material appears immediately. The
+        // server re-verifies admin status before honoring fresh=1.
+        if (forceFresh && isAdmin) {
+          endpoint += `&fresh=1`;
+        }
         response = await fetch(endpoint);
 
         // If public API fails, fallback to authenticated API
@@ -530,11 +536,17 @@ export default function DriveRootPage() {
     const query = deferredSearchQuery.trim().toLowerCase();
     return [...files]
       .sort((a, b) => {
+        // Folders always first, like Drive itself.
+        const aFolder = a.mimeType.includes("folder") ? 0 : 1
+        const bFolder = b.mimeType.includes("folder") ? 0 : 1
+        if (aFolder !== bFolder) return aFolder - bFolder
+
         let comparison = 0;
 
         switch (sortOption) {
           case "name":
-            comparison = a.name.localeCompare(b.name);
+            // Natural sort: 1, 2, 10 — not 1, 10, 2.
+            comparison = a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
             break;
           case "modified":
             comparison =
@@ -621,7 +633,7 @@ export default function DriveRootPage() {
     filesCache.delete(cacheKey);
 
     // Refetch files
-    fetchDriveFiles();
+    fetchDriveFiles(true);
   };
 
   const handleSort = (option: SortOption) => {
@@ -922,7 +934,7 @@ export default function DriveRootPage() {
                         </h3>
                         <p className="text-muted-foreground mb-4">{error}</p>
                         <Button
-                          onClick={fetchDriveFiles}
+                          onClick={() => fetchDriveFiles(true)}
                           className="bg-red-500 hover:bg-red-600 "
                           disabled={loading}
                         >
