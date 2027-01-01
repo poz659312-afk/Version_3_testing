@@ -88,7 +88,17 @@ export async function middleware(request: NextRequest) {
           },
         },
       })
-      await supabase.auth.getUser()
+      const { error } = await supabase.auth.getUser()
+
+      // A refresh token Supabase no longer knows (stale/revoked cookie) can
+      // never recover, so clear the dead auth cookies instead of retrying
+      // (and logging) the same failure on every protected page. The visitor
+      // then gets a clean signed-out state and can sign in again.
+      if (error?.code === 'refresh_token_not_found') {
+        request.cookies.getAll()
+          .filter(cookie => cookie.name.includes('auth-token'))
+          .forEach(cookie => response.cookies.delete({ name: cookie.name, path: '/' }))
+      }
     } catch (e) {
       console.error('Middleware Supabase session update error:', e)
     }
